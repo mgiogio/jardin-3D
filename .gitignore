@@ -3,3 +3,4 @@ node_modules/
 modeles/
 __pycache__/
 *.pyc
+service/VERSION

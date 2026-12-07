@@ -28,6 +28,8 @@ if gcloud secrets describe brevo-key >/dev/null 2>&1; then SECRETS=$SECRETS,BREV
 ENVS=(); [ -n "${ENVOI_EMAIL:-}" ] && ENVS=(--update-env-vars ENVOI_EMAIL=$ENVOI_EMAIL)
 for S in openai-key anthropic-key admin-key; do gcloud secrets add-iam-policy-binding $S --member=serviceAccount:$SA --role=roles/secretmanager.secretAccessor >/dev/null; done
 gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member=serviceAccount:$SA --role=roles/storage.objectAdmin >/dev/null
+# version déployée (commit et date), lisible ensuite sur /version
+printf '%s %s' "$(git rev-parse --short HEAD 2>/dev/null || echo ?)" "$(date -u +%Y-%m-%dT%H:%MZ)" > service/VERSION
 gcloud builds submit --config cloudbuild.diagnostic.yaml --substitutions=_IMAGE=$IMAGE .
 gcloud run deploy $SERVICE --image $IMAGE --region $REGION --allow-unauthenticated --execution-environment gen2 \
   --cpu 2 --memory 2Gi --timeout 600 --no-cpu-throttling --min-instances 0 --max-instances 3 \

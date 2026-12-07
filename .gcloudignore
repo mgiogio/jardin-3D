@@ -1,0 +1,9 @@
+# envoyé à Cloud Build (sans ce fichier, gcloud reprend .gitignore, qui exclut service/VERSION)
+.gcloudignore
+.git
+.gitignore
+node_modules/
+modeles/
+__pycache__/
+*.pyc
+.DS_Store

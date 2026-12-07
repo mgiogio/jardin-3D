@@ -121,6 +121,16 @@ async def infos(pid: str, request: Request):
 _vus_t = collections.defaultdict(list)
 
 
+VERSION = (open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'VERSION')).read().strip()
+           if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'VERSION')) else 'inconnue')
+
+
+@app.get('/version')
+def version():
+    # commit déployé, écrit par deploy-diagnostic.sh : permet de vérifier ce qui tourne en ligne
+    return {'version': VERSION}
+
+
 @app.get('/api/terrain')
 def api_terrain(lat: float, lon: float, request: Request):
     # aperçu « c'est bien chez vous ? » : parcelle, maison, surfaces (données publiques IGN)
