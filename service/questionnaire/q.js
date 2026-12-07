@@ -150,6 +150,9 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     '.cgq .nav .ret{visibility:visible;padding:6px 0;font-size:15px;color:var(--muted)}.cgq .nav .ret[hidden]{display:block;visibility:hidden}.cgq .nav .ret:before{content:"‹ "}',
     '.cgq .reste,.cgq .bas{display:none}',
     '.cgq .ecran{max-width:880px;margin:0 auto;padding-top:clamp(8px,4vh,48px)}',
+    // « Retour » sur la ligne du logo et du fil des étapes : la question remonte d'autant
+    '.cgq{position:relative}',
+    '@media (min-width:900px){.cgq .nav{position:absolute;z-index:6;top:16px;left:max(150px,calc(50% - 440px));height:auto;margin:0;max-width:none}.cgq .ecran{padding-top:clamp(4px,2.5vh,28px)}}',
     '@media (min-width:641px){.cgq .ecran .cartes.tuiles{grid-template-columns:repeat(3,minmax(0,1fr));max-width:720px}.cgq .ecran .cartes.tuiles.n8{grid-template-columns:repeat(4,minmax(0,1fr));max-width:880px}}',
     // précision écrite facultative, sous les tuiles
     '.cgq .tuiles .c.off{opacity:.45}.cgq .tuiles .c.off:hover{border-color:#fff}.cgq .c .ic .rang svg{width:18px!important;height:18px!important}.cgq .sous.rappel{color:var(--txt);font-weight:600}',
@@ -197,7 +200,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     '.cgq .apercu-fin{background:#fff;border-color:#fff}',
     '@media (max-width:640px){.cgq{padding:0 16px 8px}.cgq .ecran{padding-top:6px}.cgq .sous{margin:10px auto 16px}.cgq .chiffres div{padding:8px 10px}.cgq .info{margin-bottom:8px;font-size:13px}.cgq .zone{min-height:150px}',
     '.cgq .haut{height:60px;margin:0 -16px}.cgq .haut .logo{left:16px;top:14px}.cgq .haut .logo img{height:32px}.cgq .fil{left:auto;right:16px;top:16px;transform:none;align-items:flex-end;font-size:13px}.cgq .fil .ph span:not(.on),.cgq .fil .chev{display:none}.cgq .fil .barre{width:110px;margin-top:8px}',
-    '.cgq .nav{height:30px}.cgq .cartes.tuiles{grid-template-columns:1fr 1fr;gap:10px}.cgq .tuiles .c{min-height:0;padding:14px 8px 12px;gap:6px}.cgq .tuiles .c small{display:none}.cgq .tuiles .c .ic{width:40px;height:40px}.cgq .tuiles .c .ic svg{width:34px;height:34px}',
+    '.cgq .nav{position:absolute;z-index:6;top:13px;left:100px;height:auto;margin:0}.cgq .cartes.tuiles{grid-template-columns:1fr 1fr;gap:10px}.cgq .tuiles .c{min-height:0;padding:14px 8px 12px;gap:6px}.cgq .tuiles .c small{display:none}.cgq .tuiles .c .ic{width:40px;height:40px}.cgq .tuiles .c .ic svg{width:34px;height:34px}',
     '.cgq .cartes.tuiles.prio{grid-template-columns:1fr;gap:8px}.cgq .tuiles.prio .c{flex-direction:row;align-items:center;text-align:left;padding:10px 14px;gap:12px;border-radius:12px}.cgq .tuiles.prio .c small{display:block;margin-top:2px}.cgq .tuiles.prio .c .ic{flex:none;width:36px;height:36px}.cgq .tuiles.prio .c .ic svg{width:30px;height:30px}}'
   ].join('');
   try { document.documentElement.classList.add('cgq-plein'); } catch (e) { }

@@ -1,6 +1,6 @@
 <?php
 // Diagnostic jardin - recette.
-// Bouton « Recette » pour les admins et gestionnaires de boutique (droit manage_woocommerce), seulement sur l'accueil
+// Bouton « Faire un retour » (recette) pour les admins et gestionnaires de boutique (droit manage_woocommerce), seulement sur l'accueil
 // du diagnostic, le questionnaire et la page « Mon projet jardin ». Il ouvre un petit panneau pour laisser un retour,
 // avec le contexte pris automatiquement : page, projet, étape du questionnaire, section, taille d'écran, navigateur,
 // endroit pointé sur la page et capture d'écran facultative.
@@ -147,7 +147,7 @@ add_action('wp_footer', function () {
     $cfg = ['rest' => esc_url_raw(rest_url('cg-diag/v1/')), 'nonce' => wp_create_nonce('wp_rest'), 'admin' => admin_url('edit.php?post_type=cg_recette')];
     ?>
 <div id="cgr" data-cfg="<?php echo esc_attr(wp_json_encode($cfg)); ?>">
-<button type="button" id="cgr-btn" aria-haspopup="dialog">Recette</button>
+<button type="button" id="cgr-btn" aria-haspopup="dialog">Faire un retour</button>
 <div id="cgr-p" role="dialog" aria-label="Retour de recette" hidden>
   <div class="cgr-h"><b>Retour de recette</b><button type="button" class="cgr-x" aria-label="Fermer">&times;</button></div>
   <p class="cgr-ctx"></p>
@@ -169,9 +169,10 @@ add_action('wp_footer', function () {
 </div>
 <style>
 #cgr{--cgr-vert:#049E00;--cgr-orange:#EB5A00;--cgr-txt:#1E211F;--cgr-ligne:#DCE1DD;font:400 15px/1.45 Roboto,Arial,sans-serif;color:var(--cgr-txt)}
-#cgr-btn{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:2147483000;writing-mode:vertical-rl;rotate:180deg;background:var(--cgr-txt);color:#fff;border:0;border-radius:0 8px 8px 0;padding:14px 9px;font:600 14px/1 Roboto,Arial,sans-serif;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+#cgr-btn{position:fixed;left:16px;bottom:16px;z-index:2147483000;display:inline-flex;align-items:center;gap:8px;background:var(--cgr-txt);color:#fff;border:2px solid #fff;border-radius:999px;padding:11px 18px 11px 14px;font:600 15px/1 Roboto,Arial,sans-serif;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.3)}
+#cgr-btn:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--cgr-orange);box-shadow:0 0 0 3px rgba(235,90,0,.35)}
 #cgr-btn:hover{background:#000}
-#cgr-p{position:fixed;z-index:2147483001;right:16px;bottom:16px;width:380px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;background:#fff;border:1px solid var(--cgr-ligne);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.22);padding:14px 16px 16px;box-sizing:border-box}
+#cgr-p{position:fixed;z-index:2147483001;left:16px;bottom:16px;width:380px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;background:#fff;border:1px solid var(--cgr-ligne);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.22);padding:14px 16px 16px;box-sizing:border-box}
 #cgr-p[hidden],#cgr-bandeau[hidden]{display:none!important}
 #cgr .cgr-h{display:flex;justify-content:space-between;align-items:center;font-size:17px}
 #cgr .cgr-x{border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:var(--cgr-txt);padding:0 4px}
@@ -198,7 +199,7 @@ add_action('wp_footer', function () {
 #cgr-bandeau{position:fixed;z-index:2147483002;left:50%;top:12px;transform:translateX(-50%);background:var(--cgr-txt);color:#fff;padding:10px 16px;border-radius:8px;font:600 14px Roboto,Arial,sans-serif;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.3)}
 .cgr-survol{outline:3px solid #EB5A00!important;outline-offset:2px!important;cursor:crosshair!important}
 .cgr-epingle{position:absolute;z-index:2147482999;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#EB5A00;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
-@media (max-width:600px){#cgr-p{right:0;left:0;bottom:0;width:auto;max-width:none;border-radius:12px 12px 0 0;max-height:85vh;padding-bottom:calc(16px + env(safe-area-inset-bottom))}#cgr-btn{top:auto;bottom:140px;transform:none}}
+@media (max-width:600px){#cgr-p{right:0;left:0;bottom:0;width:auto;max-width:none;border-radius:12px 12px 0 0;max-height:85vh;padding-bottom:calc(16px + env(safe-area-inset-bottom))}#cgr-btn{left:12px;bottom:calc(96px + env(safe-area-inset-bottom));padding:9px 14px 9px 12px;font-size:14px}}
 </style>
 <script>
 (function () {
