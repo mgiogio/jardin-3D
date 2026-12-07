@@ -152,7 +152,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     '.cgq .ecran{max-width:880px;margin:0 auto;padding-top:clamp(8px,4vh,48px)}',
     // « Retour » sur la ligne du logo et du fil des étapes : la question remonte d'autant
     '.cgq{position:relative}',
-    '@media (min-width:900px){.cgq .nav{position:absolute;z-index:6;top:16px;left:max(150px,calc(50% - 440px));height:auto;margin:0;max-width:none}.cgq .ecran{padding-top:clamp(4px,2.5vh,28px)}}',
+    '@media (min-width:760px){.cgq .nav{position:absolute;z-index:6;top:16px;left:max(140px,calc(50% - 440px));height:auto;margin:0;max-width:none}.cgq .ecran{padding-top:clamp(4px,2.5vh,28px)}}',
     '@media (min-width:641px){.cgq .ecran .cartes.tuiles{grid-template-columns:repeat(3,minmax(0,1fr));max-width:720px}.cgq .ecran .cartes.tuiles.n8{grid-template-columns:repeat(4,minmax(0,1fr));max-width:880px}}',
     // précision écrite facultative, sous les tuiles
     '.cgq .tuiles .c.off{opacity:.45}.cgq .tuiles .c.off:hover{border-color:#fff}.cgq .c .ic .rang svg{width:18px!important;height:18px!important}.cgq .sous.rappel{color:var(--txt);font-weight:600}',
