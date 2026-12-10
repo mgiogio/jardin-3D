@@ -3,7 +3,7 @@
 #   GET  /api/diagnostic/{id}          état et données
 #   GET  /projet/{id}                  page personnelle « Mon projet jardin »
 #   GET  /fichiers/{id}/{nom}          images du projet ; /assets/... images communes (plantes, réalisations)
-import os, json, secrets, threading, html, time, collections
+import os, json, secrets, threading, html, time, collections, traceback
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,13 +18,45 @@ GABARIT = open(os.path.join(ICI, 'page.html'), encoding='utf-8').read()
 
 
 def lancer(dossier):
+    # un battement toutes les minutes pendant le calcul : si l'instance est arrêtée en route (déploiement, mise en veille),
+    # le diagnostic ne bat plus et la page d'attente le relance (voir lire)
+    fin = threading.Event()
+    def battre():
+        while True:
+            try: open(f'{dossier}/vie', 'w').write(str(int(time.time())))
+            except Exception: pass
+            if fin.wait(60): return
+    threading.Thread(target=battre, daemon=True).start()
     try:
-        pipeline.run(dossier)
-    except Exception as e:
-        json.dump({'statut': 'erreur', 'erreur': str(e)[:500]}, open(f'{dossier}/etat.json', 'w'))
-        return
-    try: envoi.envoyer(dossier, os.path.basename(dossier))     # « votre diagnostic est prêt » (une seule fois)
-    except Exception: pass
+        for essai in (1, 2):                                   # une erreur passagère (IA, réseau) : un second essai
+            try:
+                pipeline.run(dossier); break
+            except Exception as x:
+                trace = traceback.format_exc()
+                print('diagnostic en échec', os.path.basename(dossier), 'essai', essai, trace[-1500:], flush=True)
+                if essai == 2: return echec(dossier, x, trace)
+                time.sleep(10)
+        try: envoi.envoyer(dossier, os.path.basename(dossier))     # « votre diagnostic est prêt » (une seule fois)
+        except Exception: pass
+    finally:
+        fin.set()
+
+
+def echec(dossier, x, trace=''):
+    # le client voit « nous sommes prévenus » ; Manuel reçoit une alerte avec le lien pour relancer
+    json.dump({'statut': 'erreur', 'erreur': str(x)[:500], 'trace': trace[-2000:], 'le': time.strftime('%Y-%m-%d %H:%M')},
+              open(f'{dossier}/etat.json', 'w'), ensure_ascii=False)
+    try: envoi.alerte(dossier, os.path.basename(dossier), str(x), CLE_ADMIN)
+    except Exception as y: print('alerte en échec', os.path.basename(dossier), y, flush=True)
+
+
+BLOQUE_S = 240      # plus de battement depuis 4 minutes : le calcul s'est arrêté en route
+
+
+def bloque(d, etat):
+    if etat.get('statut') != 'en_cours': return False
+    f = f'{d}/vie' if os.path.exists(f'{d}/vie') else f'{d}/etat.json'
+    return os.path.exists(f) and time.time() - os.path.getmtime(f) > BLOQUE_S
 
 
 # garde-fou contre les abus (chaque diagnostic coûte de l'IA) : par adresse IP et par jour, sur chaque instance
@@ -32,16 +64,26 @@ LIM_IP, LIM_JOUR = int(os.environ.get('LIMITE_IP_HEURE', '5')), int(os.environ.g
 _vus = collections.defaultdict(list); _jour = {'d': '', 'n': 0}; _verrou = threading.Lock()
 
 
-def limiter(request):
+def quota(request, prendre=True):
+    # renvoie None si c'est possible, sinon le message à afficher ; prendre=False vérifie sans compter (avant l'envoi)
     # Cloud Run ajoute la vraie adresse en dernier : on ignore ce que le navigateur aurait pu écrire avant
     ip = (request.headers.get('x-forwarded-for') or (request.client.host if request.client else '')).split(',')[-1].strip()
     t = time.time(); j = time.strftime('%Y-%m-%d')
     with _verrou:
         if _jour['d'] != j: _jour.update(d=j, n=0)
         _vus[ip] = [x for x in _vus[ip] if t - x < 3600]
-        if len(_vus[ip]) >= LIM_IP: raise HTTPException(429, 'Vous avez déjà lancé plusieurs diagnostics. Réessayez dans une heure.')
-        if _jour['n'] >= LIM_JOUR: raise HTTPException(429, 'Le service est très demandé aujourd\'hui. Réessayez demain.')
-        _vus[ip].append(t); _jour['n'] += 1
+        if len(_vus[ip]) >= LIM_IP:
+            m = max(1, -(-int(3600 - (t - min(_vus[ip]))) // 60))
+            return (f'Vous avez déjà lancé {LIM_IP} diagnostics depuis cette connexion en une heure. '
+                    f'Le prochain sera possible dans {m} minute{"s" if m > 1 else ""}. Vos réponses sont gardées.')
+        if _jour['n'] >= LIM_JOUR: return 'Le service est très demandé aujourd\'hui. Réessayez demain, vos réponses sont gardées.'
+        if prendre: _vus[ip].append(t); _jour['n'] += 1
+    return None
+
+
+def limiter(request):
+    m = quota(request)
+    if m: raise HTTPException(429, m)
 
 
 async def lire_photo(photo):
@@ -76,6 +118,13 @@ async def creer(request: Request, projet: str = Form(...), photo: UploadFile | N
     return {'id': pid, 'page': f'/projet/{pid}'}
 
 
+@app.get('/api/quota')
+def api_quota(request: Request):
+    # vérifié avant « C'est parti » : le refus s'affiche sur l'écran de l'email, pas après
+    m = quota(request, prendre=False)
+    return {'ok': not m, 'message': m or ''}
+
+
 @app.post('/api/photo/{pid}')
 async def ajouter_photo(pid: str, request: Request, photo: UploadFile = File(...)):
     # le client n'avait pas de photo sous la main : il l'ajoute depuis sa page, on refait le visuel
@@ -84,6 +133,7 @@ async def ajouter_photo(pid: str, request: Request, photo: UploadFile = File(...
     if not contenu: raise HTTPException(400, 'Photo manquante.')
     open(f'{d}/photo_brute', 'wb').write(contenu)
     json.dump({'statut': 'en_cours', 'etapes': {}}, open(f'{d}/etat.json', 'w'))
+    if os.path.exists(f'{d}/relance'): os.remove(f'{d}/relance')
     threading.Thread(target=lancer, args=(d,), daemon=True).start()
     return {'ok': True}
 
@@ -192,7 +242,16 @@ async def avis(pid: str, request: Request):
 @app.get('/api/diagnostic/{pid}')
 def lire(pid: str):
     d = dossier(pid); etat = json.load(open(f'{d}/etat.json')) if os.path.exists(f'{d}/etat.json') else {'statut': 'en_attente'}
+    if bloque(d, etat):
+        # calcul arrêté en route : relancé une fois, puis déclaré en échec (alerte) s'il s'arrête encore
+        if not os.path.exists(f'{d}/relance'):
+            open(f'{d}/relance', 'w').write(time.strftime('%Y-%m-%d %H:%M')); open(f'{d}/vie', 'w').write(str(int(time.time())))
+            print('diagnostic arrêté en route, relancé', pid, flush=True)
+            threading.Thread(target=lancer, args=(d,), daemon=True).start()
+        else:
+            echec(d, 'calcul arrêté en route deux fois'); etat = json.load(open(f'{d}/etat.json'))
     if etat.get('statut') == 'pret': etat['data'] = json.load(open(f'{d}/data.json'))
+    etat.pop('trace', None)
     etat['email'] = envoi.etat(d)
     return JSONResponse(etat)
 
@@ -282,14 +341,29 @@ try{var a=document.querySelector("#cgp-ajout-bloc .avant"),u=URL.createObjectURL
 fetch(api+"/api/photo/PID",{method:"POST",body:fd}).then(function(x){if(!x.ok)throw 0;m.textContent="C'est parti : votre jardin aménagé arrive dans 3 minutes, cette page se mettra à jour.";var t=document.querySelector("#cgp-ajout-bloc .apres .t");if(t)t.textContent="En préparation…";try{dataLayer.push({event:"cgp_ajout_photo",projet_jardin:"PID"})}catch(e){}setTimeout(function(){location.reload()},150000)}).catch(function(){m.textContent="L'envoi n'a pas marché, réessayez."})}})()</script>'''
 
 
+ENVIE_LAB = {'intimite': 'fermer et cacher le jardin', 'ombre': "de l'ombre aux heures chaudes", 'recevoir': 'une terrasse pour vivre dehors',
+             'piscine': "profiter d'une piscine", 'potager': 'un potager', 'embellir': 'habiller un mur ou un grillage', 'plantes': 'des massifs qui fleurissent',
+             'studio': 'une pièce en plus au fond du jardin', 'sol': 'un sol propre toute l\'année'}
+STYLE_LAB = {'contemporain': 'contemporain', 'naturel': 'naturel', 'mediterraneen': 'méditerranéen', 'champetre': 'champêtre'}
+
+
+def choix_client(D):
+    # rappel des choix du client à côté du visuel : il voit tout de suite à quoi le visuel répond
+    env = [ENVIE_LAB[x] for x in (D.get('envies') or []) if x in ENVIE_LAB]
+    if not env: return ''
+    txt = 'Vos envies : ' + (' puis '.join(env) if len(env) == 2 else ', '.join(env)) + (f', style {STYLE_LAB[D["style"]]}' if D.get('style') in STYLE_LAB else '') + '.'
+    if D.get('precision'): txt += f' Votre précision : « {D["precision"]} ».'
+    return f'<p class="note" style="margin:4px 0 0">{e(txt)}</p>'
+
+
 def rendre(pid, d):
     D = json.load(open(f'{d}/data.json')); g = D.get('diag') or {}; L = D.get('lecture') or {}
     v = (g.get('vis_a_vis') or [None])[0]
     faits = ''
     if g:
         faits += f'''<div class="fact"><span class="k">Soleil le 21 juin</span><span class="val">{heures(g["soleil_ete_h_moyen"])} <small>par jour</small></span>
-          <div class="sunbar">{''.join(f'<i style="background:{soleil(f)}"></i>' for f in (g.get("soleil_ete_profil_8h_21h") or []))}</div>
-          <div class="hours"><span>8 h</span><span>14 h</span><span>21 h</span></div><div class="sunleg"><span>ombre</span><i></i><span>plein soleil</span></div><p>Dont {heures(g["soleil_ete_apres14h_h"])} après 14 h, au moment le plus chaud.</p></div>'''
+          {f'''<div class="sunbar">{''.join(f'<i style="background:{soleil(f)}"></i>' for f in g["soleil_ete_profil_8h_21h"])}</div>
+          <div class="hours"><span>8 h</span><span>14 h</span><span>21 h</span></div><div class="sunleg"><span>ombre</span><i></i><span>plein soleil</span></div>''' if g.get("soleil_ete_profil_8h_21h") else ''}<p>Dont {heures(g["soleil_ete_apres14h_h"])} après 14 h, au moment le plus chaud{', au pied de votre logement' if g.get('jardin_prive') else ''}.</p></div>'''
         if g.get('mode') == 'etage':
             # terrasse en étage : le soleil est celui du côté le plus ensoleillé, les vis-à-vis sont les fenêtres plus hautes que la terrasse
             if v:
@@ -306,13 +380,20 @@ def rendre(pid, d):
             relief = ' Elle est construite plus haut que votre terrain, ce qui renforce la vue.' if dz >= 1 else ''
             faits += f'''<div class="fact"><span class="k">Vis-à-vis</span><span class="val">{v["oeil_m"]:.0f} m <small>de hauteur de vue, {dist}</small></span>
           <p>Depuis son étage, une maison voisine côté {e(v["direction"])} voit votre jardin d'environ {v["oeil_m"]:.0f} m de haut.{relief}</p></div>'''
-        if g.get('mode') != 'etage': faits += f'''<div class="fact"><span class="k">Votre terrain</span><span class="val">{g["surface_parcelle_m2"]} m² <small>dont {g["surface_jardin_m2"]} de jardin</small></span>
-          <p>{g["part_jardin_plus_6h_ete"]} % du jardin a plus de 6 h de soleil en été.</p></div>'''
+        if g.get('mode') != 'etage' and g.get('jardin_prive'):
+            faits += f'''<div class="fact"><span class="k">Votre jardin</span><span class="val">{g["surface_jardin_m2"]} m² <small>environ, privatif</small></span>
+          <p>Dans une résidence de {g["surface_parcelle_m2"]} m². Le soleil est calculé au pied de votre logement, sans les arbres.</p></div>'''
+        elif g.get('mode') != 'etage': faits += f'''<div class="fact"><span class="k">Votre terrain</span><span class="val">{g["surface_parcelle_m2"]} m² <small>dont {g["surface_jardin_m2"]} de jardin</small></span>
+          <p>{g["part_jardin_plus_6h_ete"]} % du jardin a plus de 6 h de soleil en été, calculé sans les arbres.</p></div>'''
     atouts = ''.join(f'<li>{e(a)}</li>' for a in L.get('atouts') or []); pistes = ''.join(f'<li>{e(a)}</li>' for a in L.get('pistes') or [])
-    visuel = (f'''<div class="cmp" id="cmp" style="--p:50%"><img src="/fichiers/{pid}/visuel.jpg" alt="Idée d'aménagement avec nos produits"><img class="av" src="/fichiers/{pid}/photo.jpg" alt="Votre photo">
+    try:      # le cadre avant/après prend les proportions de la photo (paysage ou portrait), sans la recadrer
+        from PIL import Image as _Im
+        _w, _h = _Im.open(f'{d}/photo.jpg').size if os.path.exists(f'{d}/photo.jpg') else (3, 4)
+    except Exception: _w, _h = 3, 4
+    visuel = (f'''<div class="cmp" id="cmp" style="--p:50%;--r:{_w / _h:.4f};aspect-ratio:{_w}/{_h}"><img src="/fichiers/{pid}/visuel.jpg" alt="Idée d'aménagement avec nos produits"><img class="av" src="/fichiers/{pid}/photo.jpg" alt="Votre photo">
           <span class="bar"></span><span class="tag l">Avant</span><span class="tag r">Idée Cover Green</span><input id="cmp-range" type="range" min="0" max="100" value="50" aria-label="Comparer avant et après">
           <span class="poignee" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></span></div>
-          <p class="note">Idée d'aménagement non contractuelle, réalisée avec nos produits.</p>''' if D.get('visuel') else
+          <p class="note">Idée d'aménagement non contractuelle, réalisée avec nos produits.</p>{choix_client(D)}''' if D.get('visuel') else
               (AJOUT_PHOTO.replace('PID', e(pid)) if not os.path.exists(f'{d}/photo.jpg') else
                '<div class="refs">' + ''.join(f'<img src="/assets/refs/{p["photo"]}" alt="{e(p["nom"])} Cover Green">' for p in D['produits']) + '</div><p class="note">Des réalisations Cover Green proches de votre projet.</p>'))
     if not os.path.exists(f'{d}/photo.jpg'):
@@ -375,7 +456,8 @@ def rendre(pid, d):
     planbloc = (f'''<div class="planrow"><div class="carte plan" role="button" tabindex="0" aria-label="Agrandir le plan"><img src="/fichiers/{pid}/plan.png" alt="Votre parcelle vue du ciel">
       <span class="loupe" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>Agrandir</span></div>
       <div><h3>Votre parcelle vue du ciel</h3>{'<p class="note" style="margin:6px 0 0">Sur la photo aérienne de l&#39;IGN.</p>' if aer else ''}
-      <ul class="legend"><li><span class="sw" style="background:linear-gradient(90deg,#96acc4,#ffde8c,#e8742a)"></span>Heures de soleil le 21 juin, de l'ombre au plein soleil</li>{'<li><span class="sw" style="height:4px;background:#049E00;border-radius:2px"></span>Limite de votre terrain</li>' if aer else ''}<li><span class="sw" style="background:#344239"></span>Votre maison</li><li>{voisins}</li><li><span class="sw" style="background:#c43428;border-radius:50%"></span>Voisin qui a vue sur votre jardin</li></ul></div></div>''' if D.get('plan') else '')
+      <ul class="legend"><li><span class="sw" style="background:linear-gradient(90deg,#96acc4,#ffde8c,#e8742a)"></span>Heures de soleil le 21 juin, de l'ombre au plein soleil</li>{'<li><span class="sw" style="height:4px;background:#049E00;border-radius:2px"></span>Limite de votre terrain</li>' if aer else ''}<li><span class="sw" style="background:#344239"></span>Votre maison</li><li>{voisins}</li><li><span class="sw" style="background:#c43428;border-radius:50%"></span>Voisin qui a vue sur votre jardin</li></ul>
+      <p class="note" style="margin:8px 0 0">Soleil calculé avec les maisons et immeubles voisins, sans les arbres ni les murs : un grand arbre peut ombrager une partie du jardin.</p></div></div>''' if D.get('plan') else '')
     rep = {'ID': e(pid), 'VILLE': e(D.get('ville')), 'DATE': e(D.get('cree_le')), 'VISUEL': visuel, 'FAITS': faits, 'ATOUTS': atouts, 'PISTES': pistes,
            'PLANBLOC': planbloc, 'CARTES': cartes,
            'CAL': cal, 'MOIS': ''.join(f'<th scope="col">{m}</th>' for m in M), 'PRODUITS': prods, 'COMPLEMENTS': compl, 'BUDGET': budget}
@@ -441,6 +523,20 @@ def admin_nl(pid: str, cle: str = ''):
     return envoi.nl(d)
 
 
+@app.get('/admin/relancer/{pid}')
+def admin_relancer(pid: str, cle: str = ''):
+    # relance un diagnostic en échec (lien de l'alerte) : le client reçoit son email « prêt » s'il passe cette fois
+    if not CLE_ADMIN or not secrets.compare_digest(cle, CLE_ADMIN): raise HTTPException(404)
+    d = os.path.join(DATA, os.path.basename(pid))
+    if not os.path.isfile(f'{d}/projet.json'): raise HTTPException(404)
+    for f in ('relance', 'alerte.json'):
+        if os.path.exists(f'{d}/{f}'): os.remove(f'{d}/{f}')
+    json.dump({'statut': 'en_cours', 'etapes': {}}, open(f'{d}/etat.json', 'w'))
+    threading.Thread(target=lancer, args=(d,), daemon=True).start()
+    return HTMLResponse(f'<meta charset="utf-8"><p style="font:16px Arial">Diagnostic {e(pid)} relancé. Résultat dans 3 minutes sur '
+                        f'<a href="/admin/avis?cle={e(cle)}">la page des diagnostics</a>.</p>')
+
+
 @app.get('/admin/avis', response_class=HTMLResponse)
 def admin_avis(cle: str = ''):
     # récapitulatif des diagnostics et des avis clients (accès par clé privée)
@@ -466,8 +562,14 @@ def admin_avis(cle: str = ''):
         for k in INFOS: 
             if I.get(k): reponses[k][I[k]] += 1
         if src: reponses['canal'][src] += 1
-        lignes.append(f'''<tr><td>{e(D.get('cree_le', pid[:4]))}</td><td><a href="/projet/{e(pid)}" target="_blank">{e(pid)}</a></td><td>{e(D.get('ville'))}</td>
-          <td>{'oui' if D.get('visuel') else ('non' if D else 'en cours')}</td><td>{eur(D['budget'][0]) + ' à ' + eur(D['budget'][1]) if D.get('budget') else ''}</td><td>{e(D.get('precision', ''))}</td>
+        Et = json.load(open(f'{d}/etat.json')) if os.path.exists(f'{d}/etat.json') else {}
+        if D: et = 'oui' if D.get('visuel') else 'non'
+        elif Et.get('statut') == 'erreur' or bloque(d, Et):
+            et = (f'<b style="color:#C00">échec</b> : {e(Et.get("erreur") or "arrêté en route")[:160]} '
+                  f'<a href="/admin/relancer/{e(pid)}?cle={e(cle)}">relancer</a>')
+        else: et = 'en cours'
+        lignes.append(f'''<tr><td>{e(D.get('cree_le') or Et.get('le') or pid[:4])}</td><td><a href="/projet/{e(pid)}" target="_blank">{e(pid)}</a></td><td>{e(D.get('ville') or (Pj.get('address') or {}).get('city'))}</td>
+          <td>{et}</td><td>{eur(D['budget'][0]) + ' à ' + eur(D['budget'][1]) if D.get('budget') else ''}</td><td>{e(D.get('precision', ''))}</td>
           <td class="n">{'👍' if dernier and dernier['note'] == 'haut' else ('👎' if dernier else '')}</td>
           <td>{', '.join(MOTIF_LAB.get(m, m) for x in A for m in (x.get('motifs') or []))}</td><td>{textes}</td>
           <td>{e(INFO_LAB.get(I.get('etat'), ''))} {e(INFO_LAB.get(I.get('delai'), ''))}</td><td>{e(INFO_LAB.get(I.get('budget'), ''))}</td><td>{e(INFO_LAB.get(I.get('bricolage') or I.get('pose'), ''))}</td><td>{e(INFO_LAB.get(I.get('frein'), ''))}</td>

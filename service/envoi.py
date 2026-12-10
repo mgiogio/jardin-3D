@@ -127,6 +127,30 @@ def inscrire_nl(d):
     return R['ok']
 
 
+ALERTE = os.environ.get('EMAIL_ALERTE', 'manuel@cover.green')
+SERVICE = os.environ.get('SERVICE_URL', 'https://diagnostic-jardin-349938922301.europe-west1.run.app')
+
+
+def alerte(d, pid, erreur, cle=''):
+    """Diagnostic en échec après deux essais : un email à Manuel avec le lien pour le relancer (une seule fois par échec)."""
+    if not CLE or not ALERTE or os.path.exists(f'{d}/alerte.json'): return False
+    P = json.load(open(f'{d}/projet.json')); A = P.get('address') or {}; C = P.get('contact') or {}
+    ville = A.get('city') or ''; adresse = A.get('label') or ville
+    relancer = f'{SERVICE}/admin/relancer/{pid}?cle={cle}'; liste = f'{SERVICE}/admin/avis?cle={cle}'
+    corps = (f'<div style="font:15px/1.5 Arial,sans-serif;color:#1E211F"><p>Un diagnostic jardin n\'a pas abouti, même après un second essai.</p>'
+             f'<p><b>Adresse :</b> {e(adresse)}<br><b>Client :</b> {e(C.get("email"))}<br><b>Projet :</b> {e(pid)}<br><b>Erreur :</b> {e(erreur[:400])}</p>'
+             f'<p>Le client voit « nous sommes prévenus » et attend son email. Une fois la cause réglée, '
+             f'<a href="{e(relancer)}">relancer ce diagnostic</a> : il recevra son email s\'il passe.</p>'
+             f'<p><a href="{e(liste)}">Tous les diagnostics</a></p></div>')
+    charge = {'sender': EXPEDITEUR, 'to': [{'email': ALERTE}], 'subject': f'Diagnostic jardin en échec : {ville or pid}',
+              'htmlContent': corps, 'tags': ['diagnostic-jardin-alerte']}
+    req = urllib.request.Request('https://api.brevo.com/v3/smtp/email', data=json.dumps(charge).encode(), method='POST',
+                                 headers={'api-key': CLE, 'content-type': 'application/json', 'accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=20) as r: ok = r.status in (200, 201, 202)
+    json.dump({'le': time.strftime('%Y-%m-%d %H:%M'), 'a': ALERTE, 'ok': ok}, open(f'{d}/alerte.json', 'w'))
+    return ok
+
+
 def nl(d):
     f = f'{d}/newsletter.json'
     return json.load(open(f)) if os.path.exists(f) else {}

@@ -2,7 +2,7 @@
 # le diagnostic (soleil, vis-à-vis, surface), le plan vu du ciel, la sélection de plantes, un visuel avec NOS produits
 # (contrôlé) et les données de la page « Mon projet jardin ».
 # Usage local : python3 pipeline.py dossier   (dossier contenant projet.json et photo.jpg)
-import threading, os, sys, io, json, time, base64, subprocess, urllib.request, urllib.error, traceback
+import threading, os, sys, io, re, json, time, base64, subprocess, urllib.request, urllib.error, traceback
 from PIL import Image, ImageOps
 try:
     import pillow_heif; pillow_heif.register_heif_opener()      # photos iPhone (HEIC)
@@ -98,6 +98,16 @@ def taille_piscine(jardin_m2):
     return '8 x 4 m' if jardin_m2 >= 300 else '7 x 3,5 m' if jardin_m2 >= 150 else '5 x 2,5 m' if jardin_m2 >= 80 else None
 
 
+def mur_propre(t):
+    # « Mur en parpaing au fond. » -> « le mur en parpaing au fond » : la phrase « Habiller ... (environ 10 m²) » reste correcte
+    t = ' '.join(str(t or '').split()).strip(' .;,:')
+    if not t: return 'ce mur'
+    t = t[0].lower() + t[1:]
+    if not re.match(r"(l[ea]s?|une?|des|du|ce|cet|cette|ces|son|sa|ses|votre|vos)\b|l['’]", t):
+        t = ("l'" if t[0] in 'aeéèêiîoôuh' else 'le ') + t
+    return t
+
+
 def choisir_produits(envies, ombre_maison=False, etage=None):
     # terrasse ou balcon en étage : la terrasse bois sur plots (sans percer l'étanchéité) d'abord, jamais de clôture ;
     # une pergola seulement sur un toit-terrasse, pour de l'ombre ou pour recevoir
@@ -170,12 +180,25 @@ def run(dossier, log=print):
                 if b'aerien' in (rp.stdout or b''): data['plan_aerien'] = True
             except Exception as e:
                 log('plan en échec', e, getattr(e, 'stderr', b'')[-800:])
+    # terrain partagé (copropriété, résidence) : le client a donné la surface de son jardin privatif ; la parcelle entière n'est pas son jardin.
+    # Surface et soleil sont alors ceux de son jardin, au pied de son logement (zone contre le bâtiment), pas ceux de toute la résidence
+    prive = int(P.get('jardin_prive_m2') or 0)
+    if prive and data.get('diag') and data['diag'].get('mode') != 'etage':
+        g_ = data['diag']; zm_ = g_.get('zone_maison') or {}
+        g_.update(jardin_prive=True, surface_jardin_m2=prive, part_jardin_plus_6h_ete=None, soleil_ete_profil_8h_21h=None)
+        if zm_.get('soleil_ete_h') is not None:
+            g_.update(soleil_ete_h_moyen=zm_['soleil_ete_h'], soleil_ete_apres14h_h=zm_.get('soleil_ete_apres14h_h', g_.get('soleil_ete_apres14h_h')),
+                      soleil_equinoxe_h=zm_.get('soleil_equinoxe_h', g_.get('soleil_equinoxe_h')))
     etat['etapes']['diagnostic'] = round(time.time() - t0); maj()
     # 2. plantes (banque, sans génération)
-    # exposition de la zone de vie contre la maison (côté principal du jardin), moyenne été / mi-saison
-    zm = (data.get('diag') or {}).get('zone_maison') or {}
+    # exposition du jardin entier, moyenne été / mi-saison : les plantes vont dans tout le jardin, pas seulement contre la maison
+    # (la zone contre la maison, souvent à l'ombre de celle-ci, donnait des plantes d'ombre à des jardins en plein soleil)
+    g_ = data.get('diag') or {}; zm = g_.get('zone_maison') or {}
     expo = ''
-    if zm.get('soleil_ete_h') is not None:
+    if g_.get('soleil_ete_h_moyen') is not None:
+        moy = (g_['soleil_ete_h_moyen'] + g_.get('soleil_equinoxe_h', g_['soleil_ete_h_moyen'])) / 2
+        expo = 'soleil' if moy >= 7 else 'mi-ombre' if moy >= 3.5 else 'ombre'
+    elif zm.get('soleil_ete_h') is not None:      # terrasse en étage : le côté retenu de l'immeuble
         moy = (zm['soleil_ete_h'] + zm.get('soleil_equinoxe_h', zm['soleil_ete_h'])) / 2
         expo = 'soleil' if moy >= 7 else 'mi-ombre' if moy >= 3.5 else 'ombre'
     # contre la maison, à l'ombre l'essentiel de l'année : une pergola brise-soleil n'y aurait pas de sens
@@ -220,7 +243,7 @@ Réponds en JSON, en français, ton chaleureux et positif, phrases courtes, sans
  "cloture_longueur_m": nombre estimé (entre 4 et 30), "a_garder": ["seulement les éléments fixes ou plantés à conserver (maison, arbres, arbustes, pelouse hors zone de vie, murets, escaliers, accès, structures fixes déjà en place comme une pergola ou un abri, sauf si un produit Cover Green prend leur place), dont chaque élément cité dans les atouts : le mobilier, les tapis et la déco peuvent être remplacés"], "a_retirer": ["encombrants ou objets à faire disparaître (poubelles, bâches, vieux mobilier)"],
  "sol_actuel": "dalle_ou_terrasse" ou "pelouse" ou "terre_ou_gravier" ou "mixte" (le sol de la zone de vie visible),
  "surface_sol_m2": surface estimée de la zone où l'on vivrait dehors, ou de la plage en bois autour de la piscine (entre 8 et 40),
- "mur_a_habiller": "un mur, un abri ou une façade visible, laid ou abîmé (parpaing, enduit fatigué, tôle), qui gagnerait à être habillé de bois, en quelques mots ; jamais un mur déjà joli (pierre, brique, enduit propre) ni un élément cité dans les atouts (sinon null)", "mur_surface_m2": surface estimée de ce mur (ou null),
+ "mur_a_habiller": "un mur, un abri ou une façade visible, laid ou abîmé (parpaing, enduit fatigué, tôle), qui gagnerait à être habillé de bois : un groupe nominal court commençant par un article, par exemple « le mur en parpaing du fond » ; jamais un mur déjà joli (pierre, brique, enduit propre) ni un élément cité dans les atouts (sinon null)", "mur_surface_m2": surface estimée de ce mur (ou null),
  "photo_exploitable": true ou false (false si la photo ne montre pas un extérieur)}}""", [im])
     data['lecture'] = lecture; etat['etapes']['lecture'] = round(time.time() - t0); maj()
     # 4. visuel avec nos produits, contrôlé
@@ -238,7 +261,7 @@ Réponds en JSON, en français, ton chaleureux et positif, phrases courtes, sans
                     + (f"Les images suivantes sont des photos de vrais produits Cover Green posés chez des clients, regroupées par produit. Reproduis CHAQUE produit à l'identique de SES photos (forme, largeur et espacement des lames, poteaux, connecteurs, teinte), jamais un modèle générique :\n" if noms else '')
                     + ''.join(f"- {PROD[p]['nom']}, images {num[p][0]} à {num[p][1]} : {PROD[p]['description_visuel']}. Emplacement : {lecture['placement'][p]}\n" for p in noms)
                     + f"Aménage autour dans un style {STYLES.get(style, style)}, très peu d'entretien, crédible pour un particulier : remplace le mobilier, les tapis et la déco existants par un aménagement neuf dans ce style, ajoute des plantations généreuses. "
-                    + (f"Pour les plantations, utilise uniquement ces plantes, choisies pour l'exposition de cette zone ({(data.get('plantes') or {}).get('expo', '')}) : "
+                    + (f"Pour les plantations, utilise uniquement ces plantes, choisies pour l'exposition du jardin ({(data.get('plantes') or {}).get('expo', '')}) : "
                        + ', '.join(f"{x['nom']} ({x['latin']})" for x in (data.get('plantes') or {}).get('plantes', [])) + " ; aucune autre espèce. " if (data.get('plantes') or {}).get('plantes') else '')
                     + (f"Retire : {', '.join(lecture.get('a_retirer') or [])}. " if lecture.get('a_retirer') else '')
                     + (f"Conserve : {', '.join(lecture.get('a_garder') or [])}. " if lecture.get('a_garder') else '')
@@ -246,7 +269,7 @@ Réponds en JSON, en français, ton chaleureux et positif, phrases courtes, sans
                     + ("La pergola est autoportante et posée dans le jardin, à au moins 2 m de la façade : jamais sous un toit, un auvent ou un porche existant, jamais contre une baie vitrée. " if 'pergola' in noms else '')
                     + "Garde telles quelles les terrasses, marches et murets existants de la maison, ainsi que les structures fixes déjà en place (pergola, abri, cabane), sauf celle qu'un produit Cover Green remplace au même endroit. Photo réaliste de smartphone, aucun texte.")
         if 'terrasse' in noms and not ETG:
-            S_t = int(max(8, min(40, float(lecture.get('surface_sol_m2') or 15))))
+            S_t = int(max(8, min(40, float(lecture.get('surface_sol_m2') or 15), jm2 * 0.6)))
             consigne += f" La terrasse bois couvre environ {S_t} m², seulement la zone de vie : le reste du sol existant (pelouse, massifs, allées) reste tel quel."
         if piscine_voulue:
             if lecture.get('piscine_existante'):
@@ -324,7 +347,7 @@ Compte précisément ce que tu vois. JSON : {"mobilier": [{"type": un de "canape
             if gb + po: lignes['Bacs et pots'] = [gb * 150 + po * 40, gb * 220 + po * 60]
             so = inv.get('sol') or {}
             if so.get('refait') and so.get('type') in ('dalles', 'gravier', 'pelouse'):
-                m2 = max(5, min(60, int(so.get('m2') or 15))); pm = {'dalles': (45, 60), 'gravier': (10, 15), 'pelouse': (8, 12)}[so['type']]
+                m2 = max(5, min(60, int(so.get('m2') or 15), int(jm2 * 0.8))); pm = {'dalles': (45, 60), 'gravier': (10, 15), 'pelouse': (8, 12)}[so['type']]   # jamais plus grand que le jardin
                 lignes[{'dalles': 'Dallage', 'gravier': 'Gravier', 'pelouse': 'Gazon'}[so['type']] + f' (environ {m2} m²)'] = [m2 * pm[0], m2 * pm[1]]
             ec = max(0, min(12, int(inv.get('eclairage') or 0)))
             if ec: lignes['Éclairage'] = [ec * 30, ec * 45]
@@ -339,7 +362,7 @@ Compte précisément ce que tu vois. JSON : {"mobilier": [{"type": un de "canape
     for p in produits:
         c = PROD[p]
         if p == 'terrasse':
-            S = int(max(8, min(40, float(lecture.get('surface_sol_m2') or 15))))
+            S = int(max(8, min(40, float(lecture.get('surface_sol_m2') or 15), jm2 * 0.6)))      # au plus 60 % du jardin
             det = {'Surface': f'environ {S} m²', 'Pose': 'sur plots réglables, sans percer' if ETG else c['format']}
             if piscine_voulue: det['Usage'] = 'plage autour de la piscine'
             if data.get('piscine_dessinee'): det['Piscine'] = 'non comprise, à voir avec un pisciniste'
@@ -362,15 +385,15 @@ Compte précisément ce que tu vois. JSON : {"mobilier": [{"type": un de "canape
     C = PROD.get('complements', {}); comp = []
     sol = lecture.get('sol_actuel') or ''
     if 'terrasse' in C and 'terrasse' not in produits and ('sol' in envies or sol in ('pelouse', 'terre_ou_gravier', 'mixte')):
-        S = int(max(8, min(40, float(lecture.get('surface_sol_m2') or 15))))
+        S = int(max(8, min(40, float(lecture.get('surface_sol_m2') or 15), jm2 * 0.6)))
         comp.append({'cle': 'terrasse', 'm2': S, 'prix': [r100(S * C['terrasse']['prix_m2'][0]), r100(S * C['terrasse']['prix_m2'][1])],
                      'pourquoi': f"Un sol en bois d'environ {S} m² pour installer le coin salon de plain-pied, propre en toute saison."})
     if 'bardage' in C and lecture.get('mur_a_habiller'):
         S = int(max(4, min(30, float(lecture.get('mur_surface_m2') or 10))))
         comp.append({'cle': 'bardage', 'm2': S, 'prix': [r100(S * C['bardage']['prix_m2'][0]), r100(S * C['bardage']['prix_m2'][1])],
-                     'pourquoi': f"Habiller {lecture['mur_a_habiller']} (environ {S} m²) avec le même bois que le reste du projet."})
+                     'pourquoi': f"Habiller {mur_propre(lecture['mur_a_habiller'])} (environ {S} m²) avec le même bois que le reste du projet."})
     toit = d.get('surface_toit_m2') or 0
-    if 'recuperateur' in C and (d.get('surface_jardin_m2') or 0) >= 40 and toit:
+    if 'recuperateur' in C and (d.get('surface_jardin_m2') or 0) >= 40 and toit and data['lieu'].get('type') != 'appartement':
         pluie = {'mediterraneen': 0.6, 'continental': 0.7, 'montagnard': 1.0}.get((data.get('plantes') or {}).get('climat'), 0.75)
         m3 = int(round(toit * pluie * 0.8))
         comp.append({'cle': 'recuperateur', 'prix': C['recuperateur']['prix'],

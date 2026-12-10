@@ -394,6 +394,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     var haut = S.lieu && S.lieu.type === 'appartement' && S.lieu.etage > 0;
     return '<h2>Voici ' + (haut ? 'ma terrasse' : 'mon jardin') + ' en photo</h2><p class="sous">Nous y placerons nos produits pour vous montrer le résultat chez vous.</p>'
       + (a ? '<div class="apercu"><img src="' + a + '" alt="Votre photo"><button type="button" data-a="photo-choisir">Changer</button></div>'
+        + (S.photoPetite ? '<p class="msg" style="color:var(--txt)"><b>Photo un peu petite :</b> le visuel sera moins net. Si vous le pouvez, prenez-en une avec l\'appareil photo du téléphone.</p>' : '')
         : '<button type="button" class="zone" data-a="photo-choisir">' + ICO.photo + '<b>Prendre ou choisir une photo</b><small>' + (FIN ? 'Glissez-la ici, ou cliquez pour la choisir' : 'Depuis votre téléphone ou votre galerie') + '</small></button>'
         + '<ul class="conseils"><li>Prise depuis la maison ou la terrasse</li><li>De jour, téléphone à l\'horizontale</li><li>Le plus de jardin possible dans le cadre</li></ul>')
       + '<input type="file" id="cgq-f" accept="image/*" hidden><p class="msg" id="cgq-pmsg" role="status"></p>'
@@ -402,7 +403,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
   };
   E.contact = function () {
     var haut = S.lieu && S.lieu.type === 'appartement' && S.lieu.etage > 0, ap = (S.terrain && S.terrain.apercu) || {};
-    var quoi = haut ? 'votre terrasse' : 'votre jardin' + (ap.jardin_m2 ? ' de ' + ap.jardin_m2 + ' m²' : '');
+    var jm = S.jardinPrive || ap.jardin_m2, quoi = haut ? 'votre terrasse' : 'votre jardin' + (jm ? ' de ' + (S.jardinPrive ? 'environ ' : '') + jm + ' m²' : '');
     return '<h2>J\'envoie le diagnostic de ' + quoi + ' à…</h2>'
       + '<form id="cgq-form" novalidate><label class="ch" for="cgq-mail">Votre email</label><input id="cgq-mail" class="t" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="votre adresse email" value="' + h(S.email) + '" required><p class="msg" id="cgq-mmsg" role="status"></p>'
       + '<p class="aide">' + (S.photo || S.photoUrl ? 'Plan, plantes, budget et votre ' + (haut ? 'terrasse' : 'jardin') + ' imaginé' + (haut ? 'e' : '') + ' : tout arrive par email dans 2 à 3 minutes.' : 'Plan, plantes et budget : tout arrive par email dans 2 minutes. Vous pourrez y ajouter une photo.') + '</p>'
@@ -411,12 +412,12 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
       + '<p class="mention">Vos réponses servent uniquement à préparer votre diagnostic et à vous l\'envoyer. Elles ne sont jamais revendues. Voir notre <a href="https://www.cover.green/politique-de-confidentialite/" target="_blank" rel="noopener">politique de confidentialité</a>.</p>';
   };
   E.attente = function () {
-    var pret = S.statut === 'pret';
-    return '<div class="ecran"><h2>' + (pret ? 'Votre diagnostic est prêt' : (S.prenom ? 'C\'est parti, ' + h(S.prenom) + ' !' : 'C\'est parti !')) + '</h2>'
-      + '<p class="sous">' + (pret ? sousPret() : 'Nous préparons votre diagnostic. Il arrive par email à <b>' + h(S.email) + '</b> dans 2 à 3 minutes, vous pouvez aussi rester ici.') + '</p>'
+    var pret = S.statut === 'pret', rate = S.statut === 'echec';
+    return '<div class="ecran"><h2>' + (rate ? TITRE_ECHEC : pret ? 'Votre diagnostic est prêt' : (S.prenom ? 'C\'est parti, ' + h(S.prenom) + ' !' : 'C\'est parti !')) + '</h2>'
+      + '<p class="sous">' + (rate ? sousEchec() : pret ? sousPret() : 'Nous préparons votre diagnostic. Il arrive par email à <b>' + h(S.email) + '</b> dans 2 à 3 minutes, vous pouvez aussi rester ici.') + '</p>'
       + (S.erreur ? '<div class="erreur">' + h(S.erreur) + '</div><div class="pile"><button type="button" class="cta" data-a="renvoyer">Réessayer</button><button type="button" class="lien" data-a="modifier">Modifier mes réponses</button></div>' : '')
-      + (!S.erreur && !(pret && S.mailOk) ? '<ul class="etapes" id="cgq-et">' + ['Le soleil de votre jardin, heure par heure', 'Les vis-à-vis des maisons voisines', 'Les plantes adaptées à votre climat', S.avecPhoto ? 'Votre idée d\'aménagement avec nos produits' : 'Les produits adaptés à votre envie'].map(function (t) { return '<li><i></i><span>' + t + '</span></li>'; }).join('') + '</ul>' : '')
-      + '<div id="cgq-voir">' + (pret ? voirPret() : '') + '</div>'
+      + (!S.erreur && !rate && !(pret && S.mailOk) ? '<ul class="etapes" id="cgq-et">' + ['Le soleil de votre jardin, heure par heure', 'Les vis-à-vis des maisons voisines', 'Les plantes adaptées à votre climat', S.avecPhoto ? 'Votre idée d\'aménagement avec nos produits' : 'Les produits adaptés à votre envie'].map(function (t) { return '<li><i></i><span>' + t + '</span></li>'; }).join('') + '</ul>' : '')
+      + '<div id="cgq-voir">' + (pret && !rate ? voirPret() : '') + '</div>'
       + '<div class="bonus" id="cgq-bonus"></div>'
       + '<button type="button" class="lien" data-a="nouveau">Faire le diagnostic d\'un autre jardin</button></div>';
   };
@@ -462,13 +463,14 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     if (a === 'envie-ok') { if (!(S.envies || []).length) return; ev('cgp_q_envies', { envie: S.envies.join(','), reponse: String(S.envies.length), precision: S.precision ? 'oui' : 'non' }); return aller('style'); }
     if (a === 'geo') return geolocaliser(b);
     if (a === 'adresse-ok') return aller('terrain');
-    if (a === 'terrain-ok') return aller('envie');
-    if (a === 'etage') { var n = +b.getAttribute('data-e'); S.lieu = { type: 'appartement', etage: n }; garder(); ev('cgp_q_etage_choisi', { reponse: String(n) }); return aller('envie'); }
+    if (a === 'terrain-ok') return apresTerrain();
+    if (a === 'etage') { var n = +b.getAttribute('data-e'); S.lieu = { type: 'appartement', etage: n }; garder(); ev('cgp_q_etage_choisi', { reponse: String(n) }); return n === 0 ? prive() : aller('envie'); }
+    if (a === 'prive') { S.jardinPrive = +b.getAttribute('data-m'); garder(); ev('cgp_q_jardin_prive', { reponse: String(S.jardinPrive) }); return aller('envie'); }
     if (a === 'etage-maison') { S.lieu = { type: 'maison' }; garder(); ev('cgp_q_etage_choisi', { reponse: 'maison' }); return rendre(); }
     if (a === 'terrain-viser') return viser();
     if (a === 'terrain-ici') return confirmerRepere();
     if (a === 'terrain-adresse') { if (carteL) { carteL.remove(); carteL = null; } return aller('adresse'); }
-    if (a === 'terrain-continuer') return aller('envie');
+    if (a === 'terrain-continuer') return apresTerrain();
     if (a === 'photo-choisir') { var f = M.querySelector('#cgq-f'); if (f) f.click(); return; }
     if (a === 'photo-ok') return aller('contact');
     if (a === 'photo-sans') { S.photo = null; S.photoUrl = null; S.sansPhoto = true; ev('cgp_q_sans_photo', {}); return aller('contact'); }
@@ -579,7 +581,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
   function chercherTerrain(lat, lon) {
     var sous = M.querySelector('#cgq-tsous');
     fetch(API + '/api/terrain?lat=' + lat + '&lon=' + lon).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(function (t) { S.terrain = t; S.adresse.lat = lat; S.adresse.lon = lon; garder(); if (t.immeuble && !S.lieu) etage(); else dessiner(); })
+      .then(function (t) { S.terrain = t; S.jardinPrive = null; S.adresse.lat = lat; S.adresse.lon = lon; garder(); if (t.immeuble && !S.lieu) etage(); else dessiner(); })
       .catch(function () {
         S.terrain = null;
         if (sous) sous.textContent = 'Nous n\'avons pas trouvé le plan de ce terrain. Ce n\'est pas grave : nous continuerons avec votre photo.';
@@ -602,6 +604,24 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     }
     ev('cgp_q_immeuble', {});
   }
+  // terrain partagé (copropriété, résidence) : la parcelle n'est pas le jardin du client, on lui demande la surface de son jardin privatif
+  function apresTerrain() {
+    var ap = (S.terrain && S.terrain.apercu) || {}, haut = S.lieu && S.lieu.type === 'appartement' && S.lieu.etage > 0;
+    return ap.terrain_partage && !haut ? prive() : aller('envie');
+  }
+  function prive() {
+    var h2 = M.querySelector('h2'), sous = M.querySelector('#cgq-tsous'), c = M.querySelector('#cgq-carte'), info = M.querySelector('#cgq-tinfo'), act = M.querySelector('#cgq-tact');
+    var ap = (S.terrain && S.terrain.apercu) || {};
+    if (h2) h2.textContent = 'Et votre jardin à vous ?';
+    if (sous) sous.textContent = (ap.parcelle_m2 ? 'Votre adresse est sur un terrain partagé de ' + ap.parcelle_m2.toLocaleString('fr-FR') + ' m². ' : '') + 'Quelle surface fait votre jardin privatif, environ ?';
+    if (c) c.remove(); if (info) info.innerHTML = '';
+    var O = [[35, 'Moins de 50 m²'], [100, '50 à 150 m²'], [220, '150 à 300 m²'], [450, '300 à 600 m²'], [800, 'Plus de 600 m²']];
+    if (act) {
+      act.hidden = false; act.classList.remove('duo');
+      act.innerHTML = '<div class="cartes mini">' + O.map(function (o) { return '<button type="button" class="c' + (S.jardinPrive === o[0] ? ' on' : '') + '" data-a="prive" data-m="' + o[0] + '"><b>' + o[1] + '</b></button>'; }).join('') + '</div>';
+    }
+    ev('cgp_q_terrain_partage', {});
+  }
   function dessiner() {
     var t = S.terrain, c = M.querySelector('#cgq-carte'); if (!c || !t) return;
     var pts = [].concat(t.parcel ? t.parcel.ring : [], t.building ? t.building.ring : []);
@@ -621,7 +641,10 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
       + '<g transform="translate(912,52)"><circle r="26" fill="rgba(255,255,255,.92)"/><path d="M0-16 L8 10 L0 5 L-8 10z" fill="#1E211F"/></g></svg>'
       + '<span class="bulle">' + (t.building ? 'En orange : votre maison' : 'En vert : votre terrain') + '</span>';
     var a = t.apercu || {}, sous = M.querySelector('#cgq-tsous'), info = M.querySelector('#cgq-tinfo');
-    if (sous) sous.textContent = 'Nous avons trouvé votre terrain sur le cadastre.';
+    if (sous) {
+      if (a.maison_douteuse) sous.innerHTML = '<b>Vérifiez bien :</b> nous ne sommes pas sûrs d\'avoir trouvé votre maison. Si elle n\'est pas en orange, choisissez « Non, je la cherche sur la carte ».';
+      else sous.textContent = 'Nous avons trouvé votre terrain sur le cadastre.';
+    }
     if (info) info.innerHTML = a.parcelle_m2 ? '<div class="chiffres"><div><b>' + a.parcelle_m2 + ' m²</b><span>de terrain</span></div><div><b>' + (a.jardin_m2 || '?') + ' m²</b><span>de jardin' + (a.jardin_cote ? ', surtout côté ' + h(a.jardin_cote) : '') + '</span></div></div>' : '';
     var act = M.querySelector('#cgq-tact'); if (act) act.hidden = false;
     ev('cgp_q_terrain', { reponse: 'oui' });
@@ -687,7 +710,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     function prendre(file) {
       msg.className = 'msg ok'; msg.textContent = 'Préparation de la photo…';
       compresser(file).then(function (blob) {
-        S.photo = blob; S.sansPhoto = false;
+        S.photo = blob; S.sansPhoto = false; S.photoPetite = !!blob.cgPetite;   // photo de moins de 900 px (capture, photo reçue par messagerie)
         try { if (S.photoUrl) URL.revokeObjectURL(S.photoUrl); S.photoUrl = URL.createObjectURL(blob); } catch (e) { S.photoUrl = null; }
         ev('cgp_q_photo', { photo: 'oui' });
         if (!S.photoUrl) return aller('contact');
@@ -699,10 +722,10 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
   function compresser(file) {
     if (!window.createImageBitmap || !window.HTMLCanvasElement) return Promise.resolve(file);
     return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
-      var k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas');
+      var k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas'), petite = Math.max(bmp.width, bmp.height) < 900;
       cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
       cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-      return new Promise(function (ok) { cv.toBlob(function (b) { ok(b && b.size > 20000 ? b : file); }, 'image/jpeg', 0.86); });
+      return new Promise(function (ok) { cv.toBlob(function (b) { var r = b && b.size > 20000 ? b : file; try { r.cgPetite = petite; } catch (e) { } ok(r); }, 'image/jpeg', 0.86); });
     }).catch(function () { return file; });
   }
 
@@ -738,8 +761,17 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
       e.preventDefault();
       S.email = mail.value.trim().slice(0, 120); S.optin = opt.checked;
       if (!verifier(true)) { mail.focus(); return; }
-      envoyer();
+      // limite de diagnostics par connexion vérifiée avant « C'est parti » : le refus s'affiche ici, pas après
+      var btn = F.querySelector('button[type=submit]'); btn.disabled = true;
+      var fini = false, suite = function (j) {
+        if (fini) return; fini = true; btn.disabled = false;
+        if (j && j.ok === false && j.message) { msg.className = 'msg'; msg.textContent = j.message; ev('cgp_q_limite', {}); return; }
+        envoyer();
+      };
+      setTimeout(function () { suite(null); }, 4000);
+      fetch(API + '/api/quota').then(function (r) { return r.json(); }).then(suite).catch(function () { suite(null); });
     });
+    if (S.msgContact) { msg.className = 'msg'; msg.textContent = S.msgContact; S.msgContact = ''; garder(); }
   }
 
   /* ---------- envoi ---------- */
@@ -754,7 +786,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
       version: 2, createdAt: new Date().toISOString(), source: 'questionnaire',
       address: S.adresse, parcel: T.parcel || null, building: T.building || null, facades: T.facades || [],
       page_projet: /^https?:/.test(PROJET) ? PROJET : '',
-      lieu: S.lieu || { type: 'maison' },
+      lieu: S.lieu || { type: 'maison' }, jardin_prive_m2: S.jardinPrive || null,
       project: { need: S.envie, needs: S.envies || [S.envie], precision: (S.precision || '').slice(0, 300) }, needs: { style: S.style || 'contemporain', upkeep: S.entretien || 'peu' },
       contact: { firstName: S.prenom || '', email: S.email, optin: !!S.optin, consent: true },
       suivi: Object.assign({}, S.suivi, {
@@ -766,12 +798,13 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     fd.append('projet', JSON.stringify(projet)); fd.append('prenom', S.prenom || ''); fd.append('email', S.email);
     if (S.photo) fd.append('photo', S.photo, 'jardin.jpg');
     fetch(API + '/api/diagnostic', { method: 'POST', body: fd }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.detail || 'Envoi impossible pour le moment.'); return j; });
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var x = new Error(j.detail || 'Envoi impossible pour le moment.'); x.limite = r.status === 429; throw x; } return j; });
     }).then(function (j) {
       S.id = j.id; S.statut = 'en_cours'; garder();
       ev('cgp_q_envoi', { projet_jardin: j.id, envie: (S.envies || [S.envie]).join(','), style: S.style, photo: S.photo ? 'oui' : 'non' });
       rendre();
     }).catch(function (e) {
+      if (e && e.limite) { S.envoi = false; S.msgContact = e.message; garder(); ev('cgp_q_limite', {}); return aller('contact', true); }
       S.erreur = (e && e.message && !/fetch|network|Load failed/i.test(e.message)) ? e.message : 'La connexion a été interrompue. Vos réponses sont gardées, réessayez.';
       ev('cgp_q_erreur', { reponse: String(S.erreur).slice(0, 80) }); rendre();
     });
@@ -793,6 +826,11 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
       [/^(yahoo|ymail)\./, 'https://mail.yahoo.com/', 'Yahoo Mail'], [/^(icloud|me|mac)\./, 'https://www.icloud.com/mail', 'iCloud Mail'], [/^laposte\./, 'https://www.laposte.net/accueil', 'La Poste']];
     for (var i = 0; i < B.length; i++) if (B[i][0].test(d)) return { url: B[i][1], nom: B[i][2] };
     return null;
+  }
+  // le calcul n'a pas abouti malgré un second essai : on ne dit jamais « prêt », Manuel est alerté et le relance
+  var TITRE_ECHEC = 'Votre diagnostic prend du retard';
+  function sousEchec() {
+    return 'Le calcul de votre jardin a rencontré un problème technique. Nous sommes prévenus : nous le relançons et vous l\'envoyons à <b>' + h(S.email) + '</b> dès qu\'il est prêt.';
   }
   function sousPret() {
     if (!S.mailOk) return 'Retrouvez-le aussi dans l\'email envoyé à ' + h(S.email) + '.';
@@ -821,7 +859,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
   var sondage;
   function attente() {
     var li = M.querySelectorAll('#cgq-et li'); if (!li.length) return;
-    if (S.statut === 'pret') { [].forEach.call(li, function (x) { x.className = 'ok'; }); return; }
+    if (S.statut === 'pret' || S.statut === 'echec') { [].forEach.call(li, function (x) { x.className = 'ok'; }); return; }
     var debut = S.debutAttente || (S.debutAttente = maintenant()), paliers = [6, 14, 22];
     function maj() {
       var s = (maintenant() - debut) / 1000, n = paliers.filter(function (p) { return s > p; }).length;
@@ -832,7 +870,13 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
     clearTimeout(sondage);
     (function sonder() {
       fetch(API + '/api/diagnostic/' + encodeURIComponent(S.id)).then(function (r) { return r.json(); }).then(function (j) {
-        if (j.statut === 'pret' || j.statut === 'erreur') {
+        if (j.statut === 'erreur') {
+          S.statut = 'echec'; garder(); clearInterval(tick);
+          var et0 = M.querySelector('#cgq-et'); if (et0) et0.remove();
+          var t0 = M.querySelector('.ecran h2'); if (t0) t0.textContent = TITRE_ECHEC;
+          var s0 = M.querySelector('.ecran .sous'); if (s0) s0.innerHTML = sousEchec();
+          ev('cgp_q_echec', { projet_jardin: S.id });
+        } else if (j.statut === 'pret') {
           S.statut = 'pret'; garder(); clearInterval(tick);
           [].forEach.call(M.querySelectorAll('#cgq-et li'), function (x) { x.className = 'ok'; });
           var h2 = M.querySelector('.ecran h2'); if (h2) h2.textContent = 'Votre diagnostic est prêt';
@@ -877,7 +921,7 @@ cursor:pointer;padding:20px;text-align:center;font:inherit;color:var(--txt)}\
         e.preventDefault(); var I = B.querySelector('#cgq-pre'), v = I.value.trim().slice(0, 60);
         if (!v) { I.classList.add('err'); I.focus(); return; }
         S.prenom = v; S.infos.prenom = v; garder(); poster({ prenom: v }); ev('cgp_q_info', { question: 'prenom', reponse: 'oui' });
-        var t = M.querySelector('.ecran h2'); if (t && S.statut !== 'pret') t.textContent = 'C\'est parti, ' + v + ' !';
+        var t = M.querySelector('.ecran h2'); if (t && S.statut !== 'pret' && S.statut !== 'echec') t.textContent = 'C\'est parti, ' + v + ' !';
         bonus();
       };
       return;

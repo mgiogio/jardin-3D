@@ -48,6 +48,10 @@ if len(cands) < 8: cands = filtre([expo], False)
 if len(cands) < 8: cands = filtre(VOIS.get(expo, [expo]), False)
 def entretien_ok(L): return [p for p in L if not re.search(r'taille 2|taille$', p['entretien'])] if upkeep == 'peu' else L
 quota = {'focal': 1, 'structure': 2, 'vivace': 1, 'graminee': 1, 'grimpante': 1}
+# jardinier passionné : une vivace de plus, et priorité aux plantes qui se taillent, se rabattent et fleurissent longtemps
+JARDINIER = upkeep in ('passion', 'jardinier')      # « La passion du jardin » dans le questionnaire
+if JARDINIER: quota['vivace'] = 2
+soin = lambda p: 0.6 if JARDINIER and re.search(r'taille|rabattre|peigner|couper', p['entretien']) else 0.0
 GROUPE = {'fleuri': 'structure', 'couvre_sol': 'vivace'}          # arbustes fleuris et couvre-sols comptent avec leurs voisins
 grp = lambda p: GROUPE.get(p['role'], p['role'])
 choix, couvert = [], {}
@@ -58,7 +62,7 @@ def completer(cands):
         for p in cands:
             if p in choix or quota.get(grp(p), 0) <= sum(1 for c in choix if grp(c) == grp(p)): continue
             fl, s = profil(p)
-            sc = sum(1 / (1 + couvert.get(k, 0)) for k in s) + 0.1 * len(fl)
+            sc = sum(1 / (1 + couvert.get(k, 0)) for k in s) + (0.15 if JARDINIER else 0.1) * len(fl) + soin(p)
             if best is None or sc > best[0]: best = (sc, p, s)
         if not best: break
         choix.append(best[1]); [couvert.__setitem__(k, couvert.get(k, 0) + 1) for k in best[2]]

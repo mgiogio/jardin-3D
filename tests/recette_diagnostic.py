@@ -19,7 +19,8 @@ def un(q):
         P = {'address': a, 'parcel': T.get('parcel'), 'building': T.get('building'), 'facades': T.get('facades') or [], 'needs': {'style': 'naturel', 'upkeep': 'peu'}}
         json.dump(P, open(d + '/projet.json', 'w'), ensure_ascii=False)
         subprocess.run(['python3', R + '/diagnostic/diag.py', d + '/projet.json', d + '/diag'], check=True, capture_output=True, timeout=300)
-        return d, json.load(open(d + '/diag/diagnostic.json'))
+        g = json.load(open(d + '/diag/diagnostic.json')); g['_apercu'] = T.get('apercu') or {}
+        return d, g
     except Exception as e:
         return q, {'erreur': str(e)[:200]}
 res = list(cf.ThreadPoolExecutor(5).map(un, ADR))
@@ -27,7 +28,8 @@ pb = []; lignes = []
 for d, g in res:
     if 'erreur' in g: pb.append(f'TERRAIN/DIAG {d}: {g["erreur"]}'); continue
     zm = g.get('zone_maison') or {}
-    moy = (zm['soleil_ete_h'] + zm['soleil_equinoxe_h']) / 2 if zm else None
+    # exposition du jardin entier (comme pipeline.py) ; la zone contre la maison ne sert plus qu'à la pergola
+    moy = (g['soleil_ete_h_moyen'] + g.get('soleil_equinoxe_h', g['soleil_ete_h_moyen'])) / 2 if g.get('soleil_ete_h_moyen') is not None else None
     expo = 'soleil' if moy and moy >= 7 else 'mi-ombre' if moy and moy >= 3.5 else 'ombre'
     ombre = zm.get('soleil_equinoxe_h', 99) < 4
     P = json.load(open(d + '/projet.json'))
@@ -51,5 +53,5 @@ for d, g in res:
         if 'intimite' in env and 'cloture' not in pr: pb.append(f'PRODUITS {d} {env}: pas de clôture {pr}')
         if ombre and 'pergola' in pr and 'ombre' not in env: pb.append(f'PRODUITS {d} {env}: pergola à l\'ombre {pr}')
         if not pr: pb.append(f'PRODUITS {d} {env}: aucun produit')
-    lignes.append(f'{os.path.basename(d):32} côté {g.get("cote_jardin"):6} zone été {zm.get("soleil_ete_h")} h, mi-saison {zm.get("soleil_equinoxe_h")} h -> {expo}{" (ombre: pas de pergola)" if ombre else ""} | jardin {g["surface_jardin_m2"]} m²')
+    lignes.append(f'{os.path.basename(d):32} côté {g.get("cote_jardin"):6} zone été {zm.get("soleil_ete_h")} h, mi-saison {zm.get("soleil_equinoxe_h")} h -> {expo}{" (ombre: pas de pergola)" if ombre else ""} | jardin {g["surface_jardin_m2"]} m², toit {g.get("surface_toit_m2")} m² {" ".join(k for k in ("maison_douteuse", "terrain_partage") if g["_apercu"].get(k))}')
 print('\n'.join(lignes)); print('\nPROBLEMES', len(pb)); print('\n'.join(sorted(set(pb))[:80]))

@@ -65,16 +65,22 @@ def terrain(lat, lon):
     par = parcelle(lat, lon)
     kx, ky = 111320 * math.cos(math.radians(lat)), 110540
     loc = lambda r: Polygon([((x - lon) * kx, (y - lat) * ky) for x, y, *_ in r])
-    bats = batiments(lat, lon)
-    maison = None
+    bats = [b for b in batiments(lat, lon) if len(b['ring']) > 3]
+    surf = lambda b: loc(b['ring']).buffer(0).area
+    res = lambda b: (b.get('usage') or 'Résidentiel') == 'Résidentiel'
+    maison = None; nb_res = 0
     if par:
         P = loc(par['ring']).buffer(0)
-        cands = [(loc(b['ring']).buffer(0).intersection(P).area, b) for b in bats if len(b['ring']) > 3]
+        cands = [(loc(b['ring']).buffer(0).intersection(P).area, b) for b in bats]
         cands = [c for c in cands if c[0] > 15]
-        # la maison : le plus gros bâtiment de la parcelle, en privilégiant le résidentiel (un abri ou un garage passe après)
-        if cands: maison = max(cands, key=lambda c: c[0] * (1.0 if (c[1].get('usage') or 'Résidentiel') == 'Résidentiel' else 0.3))[1]
+        nb_res = sum(1 for a, b in cands if res(b) and a >= 40)          # plusieurs maisons sur la parcelle : terrain partagé
+        # la maison : le plus gros bâtiment de la parcelle, en privilégiant le résidentiel (un abri ou un garage passe après) ;
+        # jamais une cabane de quelques m² quand un vrai bâtiment est là
+        if cands: maison = max(cands, key=lambda c: c[0] * (1.0 if res(c[1]) else 0.3) * (1.0 if surf(c[1]) >= 25 else 0.1))[1]
     if not maison and bats:
-        maison = min(bats, key=lambda b: loc(b['ring']).distance(Point(0, 0)))
+        # rien sur la parcelle : le bâtiment d'au moins 25 m² le plus proche du point de l'adresse (une maison, pas un abri)
+        proches = [b for b in bats if surf(b) >= 25] or bats
+        maison = min(proches, key=lambda b: loc(b['ring']).distance(Point(0, 0)))
         if loc(maison['ring']).distance(Point(0, 0)) > 25: maison = None
     if not par and maison:
         # le point de l'adresse tombe souvent sur le trottoir ou l'entrée : on prend la parcelle sous la maison la plus proche
@@ -91,8 +97,12 @@ def terrain(lat, lon):
         out['facades'] = facades(maison['ring'], lat)
     if par:
         Pp = loc(par['ring']).buffer(0); M = loc(maison['ring']).buffer(0) if maison else None
-        j = Pp.difference(M) if M is not None else Pp
+        j = Pp.difference(M.buffer(0.3)) if M is not None else Pp        # même calcul que diag.py : même surface partout
         a = {'parcelle_m2': round(Pp.area), 'jardin_m2': round(j.area)}
+        # maison douteuse : introuvable, minuscule ou hors de la parcelle ; le questionnaire demande alors de bien vérifier
+        if M is None or M.area < 30 or M.intersection(Pp).area < 0.5 * M.area: a['maison_douteuse'] = True
+        # terrain partagé (copropriété, résidence) : le questionnaire demande la surface du jardin privatif
+        if out.get('immeuble') or nb_res >= 3 or (nb_res >= 2 and Pp.area > 2500): a['terrain_partage'] = True
         if M is not None and j.area > 5:
             c, m = j.centroid, M.centroid
             az = (math.degrees(math.atan2(c.x - m.x, c.y - m.y)) + 360) % 360
