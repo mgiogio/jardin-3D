@@ -111,10 +111,15 @@ def _dans(q, P):      # point dans le polygone du bâtiment (lancer de rayon)
     for (xa, ya), (xb, yb) in zip(P, P[1:] + P[:1]):
         if (ya > y) != (yb > y) and x < xa + (y - ya) * (xb - xa) / (yb - ya): ok = not ok
     return ok
+_faits = []
 for v in VAV:
     cx, cy = v['centre']
     tx = par[:, 0].min() + 1.5 if cx < par[:, 0].mean() else par[:, 0].max() - 1.5
     a, b_ = T(cx, cy), T(tx, cy)
+    # repère hors de la carte (il tomberait dans la légende ou au bord) ou collé à un repère déjà posé (même maison) : on ne le dessine pas
+    if not (8 * U <= a[0] <= W - 8 * U and 8 * U <= a[1] <= BAS - 8 * U): continue
+    if any(math.hypot(a[0] - q[0], a[1] - q[1]) < 30 * U for q in _faits): continue
+    _faits.append(a)
     n = 9
     for k in range(n):
         if k % 2: continue
@@ -133,10 +138,12 @@ for v in VAV:
     for yt in [a[1] + 9 * U, a[1] - 9 * U - hb_]:
         if yt - m3 < 4 * U or yt + hb_ + m3 > BAS - 4 * U: continue
         xmax = (NORD[0] if yt - m3 < NORD[3] else W - 4 * U) - bw / 2 - m3
-        lx = min(max(a[0], 4 * U + bw / 2 + m3), xmax)
-        if lx - bw / 2 - 12 * U <= a[0] <= lx + bw / 2 + 12 * U:
-            bb = (lx - bw / 2 - m3, yt - m3, lx + bw / 2 + m3, yt + hb_ + m3)
-            places.append((any(_inter(bb, h_) for h_ in HAUT), lx, yt, bb))
+        for dx in (0, -bw / 3, bw / 3):        # centrée sur le repère, ou glissée d'un tiers à gauche ou à droite
+            lx = min(max(a[0] + dx, 4 * U + bw / 2 + m3), xmax)
+            if lx - bw / 2 - 12 * U <= a[0] <= lx + bw / 2 + 12 * U:
+                bb = (lx - bw / 2 - m3, yt - m3, lx + bw / 2 + m3, yt + hb_ + m3)
+                # d'abord ne rien recouvrir d'écrit (autres étiquettes rouges, « Votre maison »), ensuite ne cacher aucun chiffre de hauteur
+                places.append(((any(_inter(bb, o, 0) for o in OCC), any(_inter(bb, h_) for h_ in HAUT), abs(dx)), lx, yt, bb))
     if not places: continue
     _, lx, yt, bb = min(places, key=lambda q: q[0])
     d.text((lx, yt), t_, font=f_, fill=C['red'], anchor='mt')
@@ -157,8 +164,13 @@ if not AUTO:
 if AUTO:   # étiquette au point du jardin le plus loin de la maison
     from shapely.geometry import Polygon as _P, Point as _Pt
     mp = _P(mai); pp = _P(par); ok = [q for q in pts if pp.exterior.distance(_Pt(q)) > 2.5] or list(pts)
-    far = max(ok, key=lambda q: min(mp.distance(_Pt(q)), 12) - 0.3 * abs(mp.distance(_Pt(q)) - 12)); h = float(np.mean(ete))
+    sc_ = lambda q: min(mp.distance(_Pt(q)), 12) - 0.3 * abs(mp.distance(_Pt(q)) - 12); h = float(np.mean(ete))
     tj = f'Votre jardin\n{h:.0f} h de soleil en juin'.replace('.', ',')
+    # le point le mieux placé dont l'étiquette ne recouvre ni les repères rouges, ni « vue depuis l'étage », ni « Votre maison »
+    cand_ = sorted(ok, key=sc_, reverse=True); far = cand_[0]
+    for q in cand_[::max(1, len(cand_) // 600)]:
+        bb_ = d.textbbox(T(*q), tj, font=font(int(12 * U), True), anchor='mm', align='center')
+        if bb_[0] >= 0 and bb_[1] >= 0 and bb_[2] <= W and bb_[3] <= BAS and not any(_inter(bb_, o) for o in OCC): far = q; break
     d.text(T(*far), tj, font=font(int(12 * U), True), fill=C['ink'], anchor='mm', align='center')
     OCC.append(d.textbbox(T(*far), tj, font=font(int(12 * U), True), anchor='mm', align='center'))
 else:
