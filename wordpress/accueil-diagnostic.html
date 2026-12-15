@@ -24,13 +24,18 @@ background:var(--orange);color:#fff;font:600 16px/1 var(--f);cursor:pointer;text
 @keyframes cglp-t{to{transform:rotate(360deg)}}
 .cglp .geo{appearance:none;background:none;border:0;padding:4px 0;font:500 15px var(--f);color:var(--vert);text-decoration:underline;cursor:pointer;justify-self:center}
 .cglp .msg{margin:0;font-size:14px;color:#C62828}.cglp .msg:empty{display:none}
-.cglp .petit{margin:12px 0 0;font-size:14px;color:var(--muted)}
+.cglp .petit{margin:2px 0 0;font-size:15px;font-weight:500;color:var(--txt)}
 .cglp .reprise{display:inline-block;margin-top:8px;font-size:14px;color:var(--txt);text-decoration:underline}
 .cglp [hidden]{display:none!important}
-.cglp .film video{display:block;width:100%;aspect-ratio:1;height:auto;border-radius:8px;background:#E7EBE6}
+.cglp .film video{display:block;width:min(100%,calc(100vh - 176px));aspect-ratio:1;height:auto;margin:0 auto;border-radius:8px;background:#E7EBE6}
+@supports (height:100svh){.cglp .film video{width:min(100%,calc(100svh - 176px))}}
 @media (max-width:860px){.cglp{padding:12px 16px 32px}.cglp .hero{grid-template-columns:1fr;gap:0}
-.cglp .texte{display:contents}.cglp h1{order:1;font-size:34px;margin-bottom:12px}.cglp .accroche{order:2;font-size:17px;margin-bottom:16px}
-.cglp .film{order:3;margin:0 0 18px}.cglp form{order:4;max-width:none}.cglp .petit{order:5}.cglp .reprise{order:6}}
+.cglp .texte{display:contents}.cglp h1{order:1;font-size:30px;margin-bottom:8px}.cglp .accroche{order:2;font-size:16px;line-height:1.4;margin-bottom:12px}
+.cglp .film{order:3;margin:0 0 12px}.cglp form{order:4;max-width:none}.cglp .reprise{order:5}
+.cglp .film video{width:min(100%,calc(100vh - 368px))}}
+@supports (height:100svh){@media (max-width:860px){.cglp .film video{width:min(100%,calc(100svh - 368px))}}}
+@media (max-width:860px) and (max-height:620px){.cglp .accroche{display:none}.cglp .film video{width:min(100%,calc(100vh - 312px))}}
+@supports (height:100svh){@media (max-width:860px) and (max-height:620px){.cglp .film video{width:min(100%,calc(100svh - 312px))}}}
 </style><div class="cglp" id="cglp-accueil">
 <div class="hero">
 <div class="texte">
@@ -41,9 +46,9 @@ background:var(--orange);color:#fff;font:600 16px/1 var(--f);cursor:pointer;text
 <div class="champ"><input id="cglp-a" type="text" autocomplete="street-address" placeholder="L'adresse de votre jardin" aria-autocomplete="list" aria-controls="cglp-sug"><ul class="sug" id="cglp-sug" role="listbox" hidden></ul></div>
 <p class="msg" id="cglp-msg" role="status"></p>
 <button type="submit" class="cta">Lancer mon diagnostic</button>
+<p class="petit">100% gratuit</p>
 <button type="button" class="geo" id="cglp-geo" hidden>Je suis dans mon jardin : me localiser</button>
 </form>
-<p class="petit">Gratuit, réponse par email.</p>
 <a class="reprise" id="cglp-reprise" href="{{QUESTIONNAIRE}}" hidden>Reprendre mon diagnostic en cours</a>
 </div>
 <div class="film"><video autoplay muted loop playsinline preload="auto" width="800" height="800" poster="https://cover.green/wp-content/uploads/2026/12/diagnostic-jardin-film-poster.jpg" aria-label="Exemple sur un jardin imaginaire : le soleil, la terrasse posée lame par lame, les plantes et leur nom"><source src="https://cover.green/wp-content/uploads/2026/12/diagnostic-jardin-film.webm" type="video/webm"><source src="https://cover.green/wp-content/uploads/2026/12/diagnostic-jardin-film.mp4" type="video/mp4"></video></div>
