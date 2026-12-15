@@ -165,13 +165,13 @@ def run(dossier, log=print):
             subprocess.run(['python3', f'{DIAG}/etage.py', f'{dossier}/projet.json', f'{dossier}/diag'], check=True, capture_output=True, timeout=240)
             data['diag'] = json.load(open(f'{dossier}/diag/diagnostic.json'))
         except Exception as e:
-            log('diagnostic étage en échec', e, getattr(e, 'stderr', b'')[-800:]); data['diag'] = None
+            log('diagnostic étage en échec', e, (getattr(e, 'stderr', None) or b'')[-800:]); data['diag'] = None
     elif P.get('parcel') and P.get('building'):
         try:
             subprocess.run(['python3', f'{DIAG}/diag.py', f'{dossier}/projet.json', f'{dossier}/diag'], check=True, capture_output=True, timeout=240)
             data['diag'] = json.load(open(f'{dossier}/diag/diagnostic.json'))
         except Exception as e:
-            log('diagnostic adresse en échec', e, getattr(e, 'stderr', b'')[-800:]); data['diag'] = None
+            log('diagnostic adresse en échec', e, (getattr(e, 'stderr', None) or b'')[-800:]); data['diag'] = None
         if data.get('diag'):
             try:
                 rp = subprocess.run(['python3', f'{DIAG}/plan.py', f'{dossier}/diag', f'{dossier}/plan.png'], check=True, capture_output=True, timeout=120,
@@ -179,7 +179,7 @@ def run(dossier, log=print):
                 data['plan'] = 'plan.png'
                 if b'aerien' in (rp.stdout or b''): data['plan_aerien'] = True
             except Exception as e:
-                log('plan en échec', e, getattr(e, 'stderr', b'')[-800:])
+                log('plan en échec', e, (getattr(e, 'stderr', None) or b'')[-800:])
     # terrain partagé (copropriété, résidence) : le client a donné la surface de son jardin privatif ; la parcelle entière n'est pas son jardin.
     # Surface et soleil sont alors ceux de son jardin, au pied de son logement (zone contre le bâtiment), pas ceux de toute la résidence
     prive = int(P.get('jardin_prive_m2') or 0)

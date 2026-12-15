@@ -5,7 +5,8 @@ import sys, json, math, os, urllib.request, urllib.parse
 import numpy as np
 from shapely.geometry import shape, Polygon, Point, LineString, mapping
 from shapely.ops import unary_union
-from shapely import affinity
+from shapely import affinity, contains_xy, prepare
+import shapely
 from PIL import Image, ImageDraw, ImageFont
 
 P = json.load(open(sys.argv[1])); OUT = sys.argv[2]; os.makedirs(OUT, exist_ok=True)
@@ -71,16 +72,19 @@ def ombres(el, az):
         out.append(unary_union([b['g'], t]).convex_hull if b['g'].convex_hull.area / b['g'].area < 1.3 else unary_union([b['g'], t, b['g'].union(t).convex_hull.intersection(b['g'].buffer(L * b['he'] + 1))]))
     if not out: return Polygon()
     return unary_union(out)
-# grille du jardin (0,5 m)
-minx, miny, maxx, maxy = jardin.bounds; pas = 0.5
-pts = [(x, y) for x in np.arange(minx + pas / 2, maxx, pas) for y in np.arange(miny + pas / 2, maxy, pas) if jardin.contains(Point(x, y))]
+# grille du jardin (0,5 m ; plus large au-delà de 5 ha de jardin, pour rester sous 200 000 points)
+# tests de points vectorisés (bien plus rapides que point par point sur les grands terrains partagés)
+minx, miny, maxx, maxy = jardin.bounds; pas = max(0.5, round(math.sqrt(jardin.area / 200000), 2))
+_gx, _gy = np.meshgrid(np.arange(minx + pas / 2, maxx, pas), np.arange(miny + pas / 2, maxy, pas), indexing='ij')
+_gx, _gy = _gx.ravel(), _gy.ravel(); prepare(jardin); _in = contains_xy(jardin, _gx, _gy)
+PX, PY = _gx[_in], _gy[_in]; pts = list(zip(PX.tolist(), PY.tolist()))
 PROFILS = {}
 def heures_soleil(jour, h0=8, h1=21):
     n = np.zeros(len(pts)); apm = np.zeros(len(pts)); prof = []
     for hq in np.arange(h0, h1, 0.5):
         el, az = soleil(jour, hq); o = ombres(el, az)
         if o is None: prof.append(0.0); continue
-        s = np.array([not o.contains(Point(p)) for p in pts]) * 0.5
+        prepare(o); s = (~contains_xy(o, PX, PY)) * 0.5
         prof.append(round(float(s.mean() * 2), 2))
         n += s
         if hq >= 14: apm += s
@@ -92,7 +96,7 @@ mi, _ = heures_soleil(265)                  # 22 septembre
 P_ = np.array(pts); mc = np.array(maison.centroid.coords[0])
 _ang = (np.degrees(np.arctan2(P_[:, 0] - mc[0], P_[:, 1] - mc[1])) + 360) % 360
 _cote = (((_ang + 45) % 360) // 90).astype(int)          # 0 nord, 1 est, 2 sud, 3 ouest
-_dist = np.array([maison.distance(Point(p)) for p in pts])
+_dist = shapely.distance(maison, shapely.points(P_))
 NOMS = ['nord', 'est', 'sud', 'ouest']; _princ = int(np.bincount(_cote, minlength=4).argmax())
 COTES = {}
 for k in range(4):
@@ -138,7 +142,7 @@ diag = {'surface_parcelle_m2': round(parcelle.area), 'surface_jardin_m2': round(
         'part_jardin_plus_6h_ete': round(float((ete >= 6).mean()) * 100), 'soleil_equinoxe_h': round(float(mi.mean()), 1),
         'soleil_ete_profil_8h_21h': PROFILS.get(172), 'vis_a_vis': vav[:5], 'cote_jardin': NOMS[_princ], 'zone_maison': ZONE, 'cotes_maison': COTES, 'urbanisme': urba, 'lineaire_limites_libres_m': round(lim.length, 1)}
 json.dump(diag, open(f'{OUT}/diagnostic.json', 'w'), ensure_ascii=False, indent=1)
-np.savez(f'{OUT}/geo.npz', pts=np.array(pts), ete=ete, parcelle=np.array(parcelle.exterior.coords), maison=np.array(maison.exterior.coords),
+np.savez(f'{OUT}/geo.npz', pts=np.array(pts), pas=pas, ete=ete, parcelle=np.array(parcelle.exterior.coords), maison=np.array(maison.exterior.coords),
          bats=np.array([np.array(b['g'].exterior.coords) for b in bats], dtype=object), hb=np.array([b['h'] for b in bats]), client=np.array([b['client'] for b in bats]), allow_pickle=True)
 # ---- plan ----
 S = 22; marge = 18

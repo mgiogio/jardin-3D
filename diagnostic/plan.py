@@ -8,6 +8,7 @@ import os
 AUTO = os.environ.get('PLAN_AUTO') == '1'          # mode automatique : pas de rue supposée ni de produits placés à la main
 g = np.load(f'{D}/geo.npz', allow_pickle=True); dg = json.load(open(f'{D}/diagnostic.json'))
 pts, ete, par, mai = g['pts'], g['ete'], g['parcelle'], g['maison']
+PAS = float(g['pas']) if 'pas' in g.files else 0.5      # pas de la grille du soleil (plus large sur les très grands jardins)
 bats, hb, cli = g['bats'], g['hb'], g['client']
 F = '/usr/share/fonts/truetype/dejavu/'
 font = lambda s, b=False: ImageFont.truetype(F + ('DejaVuSans-Bold.ttf' if b else 'DejaVuSans.ttf'), s)
@@ -55,7 +56,7 @@ grid = np.full((H, W), np.nan, np.float32)
 acc = np.zeros((H, W), np.float32); cnt = np.zeros((H, W), np.float32)
 for (x, y), h in zip(pts, ete):
     X, Y = T(x, y); X, Y = int(X), int(Y)
-    r = int(0.26 * S) + 1
+    r = int(0.26 * S * PAS / 0.5) + 1
     acc[max(0, Y - r):Y + r, max(0, X - r):X + r] += h; cnt[max(0, Y - r):Y + r, max(0, X - r):X + r] += 1
 mask = cnt > 0
 val = ndi.gaussian_filter(acc, 0.6 * S) / np.maximum(ndi.gaussian_filter(cnt, 0.6 * S), 1e-6)
