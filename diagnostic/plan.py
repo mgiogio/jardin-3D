@@ -14,6 +14,7 @@ F = '/usr/share/fonts/truetype/dejavu/'
 font = lambda s, b=False: ImageFont.truetype(F + ('DejaVuSans-Bold.ttf' if b else 'DejaVuSans.ttf'), s)
 SS = 3; S = 14 * SS                                     # px par mètre (sur-échantillonné)
 x0, y0, x1, y1 = par[:, 0].min() - 13, par[:, 1].min() - 7, par[:, 0].max() + 13, par[:, 1].max() + 3
+S = min(S, 2400 * SS / 2 / max(x1 - x0, y1 - y0))        # très grand terrain (résidence) : plan limité à 2400 px de côté, sinon plus d'une minute de calcul
 # taille des textes et repères proportionnelle à la largeur du plan : il s'affiche sur environ 700 px de large dans la page,
 # quelle que soit la taille du terrain ; sans ça, un grand terrain donne des textes minuscules
 K = max(1.0, (x1 - x0) * S * 2 / SS / 900); U = SS * K        # U : unité de taille des textes et repères
