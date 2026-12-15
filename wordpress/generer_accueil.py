@@ -10,7 +10,7 @@ svg = subprocess.run(['node', '-e', js[i:j] + '\nprocess.stdout.write(bordure())
 svg = re.sub(r'(\d+\.\d{2})\d+', r'\1', svg)                       # arrondi : fichier plus léger
 html = lp.rendre('', '{{QUESTIONNAIRE}}', 'https://diagnostic-jardin-349938922301.europe-west1.run.app')
 html = html.replace("/assets/refs/pergola_ensemble.jpg", "/wp-content/uploads/2026/08/brottier-2-768x1024.jpg")
-css_frise = ('<style>.cglp-page{background:#F4F6F7;display:flex;flex-direction:column}.cglp .cta{text-decoration:none}.cglp .cta:hover{color:#fff}'
+css_frise = ('<style>.cglp-page{background:#fff;display:flex;flex-direction:column}.cglp .cta{text-decoration:none}.cglp .cta:hover{color:#fff}'
              '.cglp-frise{margin-top:auto;padding-top:24px;height:110px;overflow:hidden;pointer-events:none}.cglp-frise svg{display:block;width:100%;height:110px}'
              '@media (min-width:768px){.cglp-frise,.cglp-frise svg{height:160px}}</style>')
 js_page = ('<script>(function(){var p=document.getElementById("cglp-page");function f(){try{var t=p.getBoundingClientRect().top+window.scrollY;'
