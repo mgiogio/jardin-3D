@@ -88,10 +88,10 @@ background:var(--orange);color:#fff;font:600 16px/1 var(--f);cursor:pointer;text
 @media (max-width:860px){.cglp{padding:12px 16px 32px}.cglp .hero{grid-template-columns:1fr;gap:0}
 .cglp .texte{display:contents}.cglp h1{order:1;font-size:30px;margin-bottom:8px}.cglp .accroche{order:2;font-size:16px;line-height:1.4;margin-bottom:12px}
 .cglp .film{order:3;margin:0 0 12px}.cglp form{order:4;max-width:none}.cglp .reprise{order:5}
-.cglp .film video{width:min(100%,calc(100vh - 368px))}}
-@supports (height:100svh){@media (max-width:860px){.cglp .film video{width:min(100%,calc(100svh - 368px))}}}
-@media (max-width:860px) and (max-height:620px){.cglp .accroche{display:none}.cglp .film video{width:min(100%,calc(100vh - 312px))}}
-@supports (height:100svh){@media (max-width:860px) and (max-height:620px){.cglp .film video{width:min(100%,calc(100svh - 312px))}}}
+.cglp .film video{width:min(100%,calc(100vh - 378px))}}
+@supports (height:100svh){@media (max-width:860px){.cglp .film video{width:min(100%,calc(100svh - 378px))}}}
+@media (max-width:860px) and (max-height:620px){.cglp .accroche{display:none}.cglp .film video{width:min(100%,calc(100vh - 322px))}}
+@supports (height:100svh){@media (max-width:860px) and (max-height:620px){.cglp .film video{width:min(100%,calc(100svh - 322px))}}}
 </style><div class="cglp" id="cglp-accueil">
 <div class="hero">
 <div class="texte">
