@@ -21,6 +21,7 @@ add_action('template_redirect', function () {
     if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);   // WP Rocket
     nocache_headers();
     header('Cache-Control: private, no-store, max-age=0');              // Cloudflare / Rocket CDN
+    header('CDN-Cache-Control: no-store');                              // le Cloudflare de l'hébergeur réécrit Cache-Control (30 jours) mais respecte celui-ci
     header('X-Robots-Tag: noindex, nofollow', true);
 });
 add_filter('wp_robots', function ($r) {
