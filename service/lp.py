@@ -1,11 +1,16 @@
 # Page d'entrée du « Diagnostic jardin » : le titre, l'adresse à saisir, et un film d'un jardin qui s'aménage (style maquette,
-# avec le soleil, les lames de terrasse posées une à une, les plantes et leur nom). Rien d'autre : pas de cartes, pas de texte sous le film.
+# avec le soleil, les lames de terrasse posées une à une, les plantes et leur nom). Film et bouton tiennent dans l'écran sans défiler ;
+# sous la ligne de flottaison, les quatre arguments du diagnostic.
 # Rendu côté serveur (indexable). Styles préfixés .cglp. On ne dévoile pas ici le contenu du diagnostic (plantes, produits).
 import html
 
 e = lambda s: html.escape(str(s or ''))
 # film et image d'attente : dans la médiathèque WordPress (fichiers sources dans site/diagnostic/ de ce dépôt)
 FILM = 'https://cover.green/wp-content/uploads/2026/12/diagnostic-jardin-film'
+ICO = {'plante': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 21v-8M12 13c-4 0-6-3-6-7 4 0 6 3 6 7zM12 13c4 0 6-3 6-7-4 0-6 3-6 7zM7 21h10"/></svg>',
+       'soleil': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+       'plan': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9h18M5 9l2-4h10l2 4M6 9v11M18 9v11M3 20h18"/></svg>',
+       'euro': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M17 6.5A7 7 0 1 0 17 17.5M4 10h9M4 14h9"/></svg>'}
 
 CSS = '''<style>
 .cglp{--vert:#049E00;--orange:#EB5A00;--orange-survol:#C84800;--brume:#EAF7E5;--ligne:#E1E5E3;--txt:#1E211F;--muted:#5B625E;
@@ -36,6 +41,13 @@ background:var(--orange);color:#fff;font:600 16px/1 var(--f);cursor:pointer;text
 .cglp .petit{margin:2px 0 0;font-size:15px;font-weight:500;color:var(--txt)}
 .cglp .reprise{display:inline-block;margin-top:8px;font-size:14px;color:var(--txt);text-decoration:underline}
 .cglp [hidden]{display:none!important}
+.cglp .atouts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:48px}
+.cglp .atouts div{background:#F4F6F7;border-radius:14px;padding:22px 20px;text-align:center}
+.cglp .atouts i{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:10px;background:var(--brume);color:var(--vert);margin-bottom:10px}
+.cglp .atouts i svg{width:24px;height:24px}
+.cglp .atouts b{display:block;font-size:17px;margin-bottom:4px}.cglp .atouts p{margin:0;color:var(--muted);font-size:14px}
+@media (max-width:980px){.cglp .atouts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.cglp .atouts{grid-template-columns:1fr;margin-top:28px}}
 .cglp .film video{display:block;width:min(100%,calc(100vh - 176px));aspect-ratio:1;height:auto;margin:0 auto;border-radius:8px;background:#E7EBE6}
 @supports (height:100svh){.cglp .film video{width:min(100%,calc(100svh - 176px))}}
 @media (max-width:860px){.cglp{padding:12px 16px 32px}.cglp .hero{grid-template-columns:1fr;gap:0}
@@ -90,4 +102,10 @@ def rendre(base='', questionnaire='', api=''):
 <a class="reprise" id="cglp-reprise" href="{e(questionnaire) or '#'}" hidden>Reprendre mon diagnostic en cours</a>
 </div>
 <div class="film"><video autoplay muted loop playsinline preload="auto" width="800" height="800" poster="{FILM}-poster.jpg" aria-label="Exemple sur un jardin imaginaire : le soleil, la terrasse posée lame par lame, les plantes et leur nom"><source src="{FILM}.webm" type="video/webm"><source src="{FILM}.mp4" type="video/mp4"></video></div>
+</div>
+<div class="atouts">
+<div><i>{ICO['plante']}</i><b>Quoi planter, et quand</b><p>Des plantes choisies pour votre région, votre soleil et votre temps, avec le bon mois pour les planter.</p></div>
+<div><i>{ICO['soleil']}</i><b>Le potentiel de votre jardin</b><p>Le soleil heure par heure, les vis-à-vis, les coins à valoriser : ce que votre jardin peut devenir.</p></div>
+<div><i>{ICO['plan']}</i><b>Votre jardin imaginé</b><p>À partir de votre photo, nos produits posés chez vous, au bon endroit.</p></div>
+<div><i>{ICO['euro']}</i><b>Le budget, chiffré</b><p>Ce que coûte chaque idée, de la plus simple à la plus ambitieuse, pour avancer à votre rythme.</p></div>
 </div></div>''' + JS
