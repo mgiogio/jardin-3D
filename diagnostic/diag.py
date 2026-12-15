@@ -10,6 +10,11 @@ import shapely
 from PIL import Image, ImageDraw, ImageFont
 
 P = json.load(open(sys.argv[1])); OUT = sys.argv[2]; os.makedirs(OUT, exist_ok=True)
+_t0 = __import__('time').time()
+def etape(nom):
+    # durée de chaque étape, gardée dans le dossier du projet : on sait où le calcul a coincé s'il dépasse le délai
+    try: open(f'{OUT}/temps.txt', 'a').write(f"{nom} {__import__('time').time() - _t0:.1f} s\n")
+    except Exception: pass
 lat0, lon0 = P['address']['lat'], P['address']['lon']
 KX, KY = 111320 * math.cos(math.radians(lat0)), 110540
 loc = lambda lon, lat: ((lon - lon0) * KX, (lat - lat0) * KY)          # mètres, x = est, y = nord
@@ -40,6 +45,7 @@ for f in get(url)['features']:
         pr = f['properties']; a0, a1 = pr.get('altitude_minimale_sol'), pr.get('altitude_maximale_sol')
         bats.append({'g': pg, 'h': pr.get('hauteur') or 3.5, 'etages': pr.get('nombre_d_etages'), 'usage': pr.get('usage_1'),
                      'sol': (a0 + a1) / 2 if a0 is not None and a1 is not None else a0})
+etape(f'batiments ({len(bats)})')
 # la maison du client = bâtiment qui recouvre le plus son emprise
 for b in bats: b['client'] = b['g'].intersection(maison).area > 0.5 * min(b['g'].area, maison.area)
 # relief : le niveau du jardin est celui du sol de la maison du client ; une maison voisine en contrebas plonge moins, ou pas du tout
@@ -78,6 +84,7 @@ minx, miny, maxx, maxy = jardin.bounds; pas = max(0.5, round(math.sqrt(jardin.ar
 _gx, _gy = np.meshgrid(np.arange(minx + pas / 2, maxx, pas), np.arange(miny + pas / 2, maxy, pas), indexing='ij')
 _gx, _gy = _gx.ravel(), _gy.ravel(); prepare(jardin); _in = contains_xy(jardin, _gx, _gy)
 PX, PY = _gx[_in], _gy[_in]; pts = list(zip(PX.tolist(), PY.tolist()))
+etape(f'grille ({len(pts)} points, pas {pas} m)')
 PROFILS = {}
 def heures_soleil(jour, h0=8, h1=21):
     n = np.zeros(len(pts)); apm = np.zeros(len(pts)); prof = []
@@ -91,7 +98,9 @@ def heures_soleil(jour, h0=8, h1=21):
     PROFILS[jour] = prof
     return n, apm
 ete, ete_apm = heures_soleil(172)          # 21 juin
+etape('soleil 21 juin')
 mi, _ = heures_soleil(265)                  # 22 septembre
+etape('soleil 22 septembre')
 # ---- zone de vie contre la maison, côté principal du jardin : c'est là qu'on photographie, qu'on pose une terrasse ou une pergola ----
 P_ = np.array(pts); mc = np.array(maison.centroid.coords[0])
 _ang = (np.degrees(np.arctan2(P_[:, 0] - mc[0], P_[:, 1] - mc[1])) + 360) % 360
@@ -125,6 +134,7 @@ for b in bats:
                 'direction': ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'][int(((math.degrees(math.atan2(pb[0] - pj[0], pb[1] - pj[1])) + 360 + 22.5) % 360) // 45)],
                 'centre': list(b['g'].centroid.coords[0])})
 vav.sort(key=lambda v: v['distance_m'])
+etape('vis-a-vis')
 # ---- urbanisme (Géoportail de l'urbanisme) ----
 geom = urllib.parse.quote(json.dumps({'type': 'Point', 'coordinates': [lon0, lat0]}))
 urba = {'zone': None, 'servitudes': []}
@@ -135,6 +145,7 @@ try:
         for f in get(f'https://apicarto.ign.fr/api/gpu/{t}?geom={geom}').get('features', []):
             urba['servitudes'].append({'type': f['properties'].get('suptype'), 'nom': f['properties'].get('nomsuplitt') or f['properties'].get('nomass')})
 except Exception as e: urba['erreur'] = str(e)
+etape('urbanisme')
 # ---- linéaire de limites de terrain non bâties (clôture possible) ----
 lim = parcelle.exterior.difference(unary_union([b['g'] for b in bats]).buffer(0.4))
 diag = {'surface_parcelle_m2': round(parcelle.area), 'surface_jardin_m2': round(jardin.area), 'surface_toit_m2': round(maison.area), 'hauteur_maison_m': h_maison,
@@ -144,6 +155,7 @@ diag = {'surface_parcelle_m2': round(parcelle.area), 'surface_jardin_m2': round(
 json.dump(diag, open(f'{OUT}/diagnostic.json', 'w'), ensure_ascii=False, indent=1)
 np.savez(f'{OUT}/geo.npz', pts=np.array(pts), pas=pas, ete=ete, parcelle=np.array(parcelle.exterior.coords), maison=np.array(maison.exterior.coords),
          bats=np.array([np.array(b['g'].exterior.coords) for b in bats], dtype=object), hb=np.array([b['h'] for b in bats]), client=np.array([b['client'] for b in bats]), allow_pickle=True)
+etape('diagnostic.json')
 # ---- plan ----
 S = 22; marge = 18
 bx = unary_union([parcelle] + [b['g'] for b in bats if b['g'].distance(parcelle) < 18]).bounds
@@ -162,4 +174,4 @@ for v in vav[:3]:
     a = T(*v['centre']); d.ellipse([a[0] - 6, a[1] - 6, a[0] + 6, a[1] + 6], outline=(200, 30, 30), width=3)
 # flèche nord
 d.polygon([(W - 30, 14), (W - 38, 34), (W - 22, 34)], fill='black'); d.text((W - 34, 36), 'N', fill='black')
-im.save(f'{OUT}/plan.png'); print(json.dumps(diag, ensure_ascii=False, indent=1))
+im.save(f'{OUT}/plan.png'); etape('plan'); print(json.dumps(diag, ensure_ascii=False, indent=1))
