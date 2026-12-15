@@ -21,7 +21,6 @@ add_action('template_redirect', function () {
     if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);   // WP Rocket
     nocache_headers();
     header('Cache-Control: private, no-store, max-age=0');              // Cloudflare / Rocket CDN
-    header('CDN-Cache-Control: no-store');                              // le Cloudflare de l'hébergeur réécrit Cache-Control (30 jours) mais respecte celui-ci
     header('X-Robots-Tag: noindex, nofollow', true);
 });
 add_filter('wp_robots', function ($r) {
@@ -42,20 +41,21 @@ function cg_projet_jardin_cadre($html) {
     return $calme . $hdr . $html . do_shortcode('[elementor-template id="1545"]');
 }
 
+// Le contenu du projet est chargé par le navigateur, pas par le serveur : le cache de l'hébergeur (Cloudflare) réécrit Cache-Control
+// et garde chaque page 30 jours quoi qu'on envoie ; il ne peut plus garder que cette coquille, la même pour tous les projets.
+// Sans ça, une page vue pendant le calcul restait sur « Votre projet se prépare » et une photo ajoutée ne s'affichait pas.
 add_shortcode('cg_projet_jardin', function () {
-    $id = cg_projet_jardin_id();
-    $boite = function ($titre, $texte, $rafraichir = false) {
-        $b = '<div style="max-width:640px;margin:48px auto;padding:0 16px;font-family:Roboto,Arial,sans-serif;color:#1E211F">'
-            . '<h1 style="font-weight:800;font-size:32px;line-height:1.15;margin:0 0 12px">' . esc_html($titre) . '<span style="color:#EB5A00">.</span></h1>'
-            . '<p style="font-size:16px;line-height:1.6;color:#5B625E;margin:0">' . esc_html($texte) . '</p>'
-            . ($rafraichir ? '<script>setTimeout(function(){location.reload()},8000)</script>' : '') . '</div>';
-        return cg_projet_jardin_cadre($b);
-    };
-    if (!$id) return $boite('Votre projet jardin', "Ce lien n'est pas complet. Ouvrez le lien reçu par email pour retrouver votre projet.");
-    $r = wp_remote_get(CG_DIAG_API . '/fragment/' . rawurlencode($id), array('timeout' => 20));
-    if (is_wp_error($r)) return $boite('Votre projet jardin', 'Votre projet est momentanément indisponible. Réessayez dans quelques minutes.');
-    $code = wp_remote_retrieve_response_code($r);
-    if ($code === 202) return $boite('Votre projet se prépare', 'Nous calculons le soleil de votre jardin et préparons votre idée d\'aménagement avec nos produits. Cela prend environ deux minutes, cette page se met à jour toute seule.', true);
-    if ($code !== 200) return $boite('Projet introuvable', "Ce projet n'existe pas ou a expiré. Vous pouvez refaire votre diagnostic en deux minutes.");
-    return cg_projet_jardin_cadre(wp_remote_retrieve_body($r));   // contenu produit par notre service (styles préfixés .cgp)
+    $html = '<div id="cgp-racine" data-api="' . esc_attr(CG_DIAG_API) . '" style="min-height:60vh"></div>'
+        . <<<'JS'
+<script>(function(){var R=document.getElementById("cgp-racine"),A=R.getAttribute("data-api"),id=(new URLSearchParams(location.search).get("projet")||"").trim(),n=0;
+function boite(t,x){R.innerHTML='<div style="max-width:640px;margin:48px auto;padding:0 16px;font-family:Roboto,Arial,sans-serif;color:#1E211F"><h1 style="font-weight:800;font-size:32px;line-height:1.15;margin:0 0 12px"></h1><p style="font-size:16px;line-height:1.6;color:#5B625E;margin:0"></p></div>';var h=R.querySelector("h1");h.textContent=t;h.insertAdjacentHTML("beforeend",'<span style="color:#EB5A00">.</span>');R.querySelector("p").textContent=x}
+if(!/^[0-9]{4}-[A-Za-z0-9_-]{8,20}$/.test(id)){boite("Votre projet jardin","Ce lien n'est pas complet. Ouvrez le lien reçu par email pour retrouver votre projet.");return}
+function charger(){fetch(A+"/fragment/"+encodeURIComponent(id),{cache:"no-store"}).then(function(r){
+if(r.status===202){boite("Votre projet se prépare","Nous calculons le soleil de votre jardin et préparons votre idée d'aménagement avec nos produits. Cela prend environ deux minutes, cette page se met à jour toute seule.");setTimeout(charger,8000);return}
+if(r.status!==200){boite("Projet introuvable","Ce projet n'existe pas ou a expiré. Vous pouvez refaire votre diagnostic en deux minutes.");return}
+return r.text().then(function(h){R.style.minHeight="";R.innerHTML=h;[].forEach.call(R.querySelectorAll("script"),function(o){var s=document.createElement("script");[].forEach.call(o.attributes,function(a){s.setAttribute(a.name,a.value)});s.text=o.textContent;o.parentNode.replaceChild(s,o)})})
+}).catch(function(){if(++n<3)return setTimeout(charger,3000);boite("Votre projet jardin","Votre projet est momentanément indisponible. Réessayez dans quelques minutes.")})}
+charger()})();</script>
+JS;
+    return cg_projet_jardin_cadre($html);
 });
