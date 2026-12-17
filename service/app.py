@@ -3,7 +3,7 @@
 #   GET  /api/diagnostic/{id}          état et données
 #   GET  /projet/{id}                  page personnelle « Mon projet jardin »
 #   GET  /fichiers/{id}/{nom}          images du projet ; /assets/... images communes (plantes, réalisations)
-import os, json, secrets, threading, html, time, collections, traceback
+import os, json, secrets, threading, html, time, collections, traceback, concurrent.futures
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -537,34 +537,45 @@ def admin_relancer(pid: str, cle: str = ''):
                         f'<a href="/admin/avis?cle={e(cle)}">la page des diagnostics</a>.</p>')
 
 
+def _lire_projet(pid):
+    # tout ce que la page de suivi affiche pour un projet (None si ce n'est pas un projet ou s'il est illisible)
+    d = os.path.join(DATA, pid)
+    lis = lambda nom, defaut: json.load(open(f'{d}/{nom}')) if os.path.exists(f'{d}/{nom}') else defaut
+    try:
+        if not os.path.isfile(f'{d}/projet.json'): return None
+        Et = lis('etat.json', {})
+        return {'pid': pid, 'd': d, 'Pj': lis('projet.json', {}), 'D': lis('data.json', {}), 'A': lis('avis.json', []), 'I': lis('infos.json', {}),
+                'Et': Et, 'bloque': bloque(d, Et), 'em': envoi.etat(d), 'nl': envoi.nl(d), 'photo': os.path.exists(f'{d}/photo.jpg')}
+    except Exception as x:
+        print('page de suivi : projet illisible', pid, x, flush=True); return None
+
+
 @app.get('/admin/avis', response_class=HTMLResponse)
 def admin_avis(cle: str = ''):
     # récapitulatif des diagnostics et des avis clients (accès par clé privée)
     if not CLE_ADMIN or not secrets.compare_digest(cle, CLE_ADMIN): raise HTTPException(404)
     reponses = collections.defaultdict(collections.Counter)
     lignes, n, prets, visuels, haut, bas, motifs_b, motifs_h, durees = [], 0, 0, 0, 0, 0, collections.Counter(), collections.Counter(), []; couts = []
-    for pid in sorted(os.listdir(DATA), reverse=True):
-        d = os.path.join(DATA, pid)
-        if not os.path.isfile(f'{d}/projet.json'): continue
+    # les fichiers sont sur Cloud Storage (chaque lecture prend du temps) : on lit les projets en parallèle
+    with concurrent.futures.ThreadPoolExecutor(32) as ex:
+        projets = [p for p in ex.map(_lire_projet, sorted(os.listdir(DATA), reverse=True)) if p]
+    for p in projets:
+        pid, d, D, A, I, Pj, Et, em, nlr = p['pid'], p['d'], p['D'], p['A'], p['I'], p['Pj'], p['Et'], p['em'], p['nl']
         n += 1
-        D = json.load(open(f'{d}/data.json')) if os.path.exists(f'{d}/data.json') else {}
         if D: prets += 1; visuels += bool(D.get('visuel')); durees.append(D.get('duree_s') or 0)
-        A = json.load(open(f'{d}/avis.json')) if os.path.exists(f'{d}/avis.json') else []
         dernier = A[-1] if A else None
         if dernier:
             haut += dernier['note'] == 'haut'; bas += dernier['note'] == 'bas'
             for x in A:
                 for m in x.get('motifs') or []: (motifs_h if x['note'] == 'haut' else motifs_b)[m] += 1
         textes = ' / '.join(e(x['texte']) for x in A if x.get('texte'))
-        I = json.load(open(f'{d}/infos.json')) if os.path.exists(f'{d}/infos.json') else {}
-        Pj = json.load(open(f'{d}/projet.json')); sv = Pj.get('suivi') or {}
+        sv = Pj.get('suivi') or {}
         src = sv.get('utm_source') or ('google ads' if sv.get('gclid') else '') or ('meta' if sv.get('fbclid') else '') or INFO_LAB.get(I.get('source'), '')
         for k in INFOS: 
             if I.get(k): reponses[k][I[k]] += 1
         if src: reponses['canal'][src] += 1
-        Et = json.load(open(f'{d}/etat.json')) if os.path.exists(f'{d}/etat.json') else {}
         if D: et = 'oui' if D.get('visuel') else 'non'
-        elif Et.get('statut') == 'erreur' or bloque(d, Et):
+        elif Et.get('statut') == 'erreur' or p['bloque']:
             et = (f'<b style="color:#C00">échec</b> : {e(Et.get("erreur") or "arrêté en route")[:160]} '
                   f'<a href="/admin/relancer/{e(pid)}?cle={e(cle)}">relancer</a>')
         else: et = 'en cours'
@@ -573,7 +584,7 @@ def admin_avis(cle: str = ''):
           <td class="n">{'👍' if dernier and dernier['note'] == 'haut' else ('👎' if dernier else '')}</td>
           <td>{', '.join(MOTIF_LAB.get(m, m) for x in A for m in (x.get('motifs') or []))}</td><td>{textes}</td>
           <td>{e(INFO_LAB.get(I.get('etat'), ''))} {e(INFO_LAB.get(I.get('delai'), ''))}</td><td>{e(INFO_LAB.get(I.get('budget'), ''))}</td><td>{e(INFO_LAB.get(I.get('bricolage') or I.get('pose'), ''))}</td><td>{e(INFO_LAB.get(I.get('frein'), ''))}</td>
-          <td>{e(INFO_LAB.get(I.get('statut'), ''))}</td><td>{e(src)}</td><td>{'oui' if Pj.get('photos') or os.path.exists(f'{d}/photo.jpg') else 'non'}</td><td>{e(I.get('telephone', ''))} {e(I.get('rappel', ''))}</td><td>{('cliqué' if envoi.etat(d)['clic'] else ('envoyé' if envoi.etat(d)['envoye'] else ''))}</td><td>{('inscrit' if envoi.nl(d).get('ok') else ('échec : ' + e(envoi.nl(d).get('erreur', '')) + f' <a href="/admin/nl/{pid}?cle={cle}">réessayer</a>' if envoi.nl(d) else ''))}</td><td>{(str(round(D['cout']['usd'], 2)).replace('.', ',') + ' $') if D.get('cout') else ''}</td></tr>''')
+          <td>{e(INFO_LAB.get(I.get('statut'), ''))}</td><td>{e(src)}</td><td>{'oui' if Pj.get('photos') or p['photo'] else 'non'}</td><td>{e(I.get('telephone', ''))} {e(I.get('rappel', ''))}</td><td>{('cliqué' if em['clic'] else ('envoyé' if em['envoye'] else ''))}</td><td>{('inscrit' if nlr.get('ok') else ('échec : ' + e(nlr.get('erreur', '')) + f' <a href="/admin/nl/{pid}?cle={cle}">réessayer</a>' if nlr else ''))}</td><td>{(str(round(D['cout']['usd'], 2)).replace('.', ',') + ' $') if D.get('cout') else ''}</td></tr>''')
         if D.get('cout'): couts.append(D['cout']['usd'])
     pc = lambda a, b: f'{round(100 * a / b)} %' if b else '-'
     mot = lambda C: ''.join(f'<li>{MOTIF_LAB.get(k, k)} : <b>{v}</b></li>' for k, v in C.most_common()) or '<li>aucun</li>'
