@@ -111,6 +111,7 @@ async def creer(request: Request, projet: str = Form(...), photo: UploadFile | N
     pp = str(P.get('page_projet') or '')
     if not any(pp.startswith(o + '/') for o in ORIGINES): P.pop('page_projet', None)   # lien de la page projet du site, pour l'email
     P['contact'] = dict(P.get('contact') or {}, firstName=prenom or (P.get('contact') or {}).get('firstName', ''), email=email or (P.get('contact') or {}).get('email', ''))
+    P['cree_ts'] = int(time.time())     # heure de création, pour trier la page de suivi
     json.dump(P, open(f'{d}/projet.json', 'w'), ensure_ascii=False)
     if contenu: open(f'{d}/photo_brute', 'wb').write(contenu)
     threading.Thread(target=lancer, args=(d,), daemon=True).start()
@@ -543,8 +544,8 @@ def _lire_projet(pid):
     lis = lambda nom, defaut: json.load(open(f'{d}/{nom}')) if os.path.exists(f'{d}/{nom}') else defaut
     try:
         if not os.path.isfile(f'{d}/projet.json'): return None
-        Et = lis('etat.json', {})
-        return {'pid': pid, 'd': d, 'Pj': lis('projet.json', {}), 'D': lis('data.json', {}), 'A': lis('avis.json', []), 'I': lis('infos.json', {}),
+        Et = lis('etat.json', {}); Pj = lis('projet.json', {})
+        return {'pid': pid, 'd': d, 'Pj': Pj, 'tri': Pj.get('cree_ts') or os.path.getmtime(f'{d}/projet.json'), 'D': lis('data.json', {}), 'A': lis('avis.json', []), 'I': lis('infos.json', {}),
                 'Et': Et, 'bloque': bloque(d, Et), 'em': envoi.etat(d), 'nl': envoi.nl(d), 'photo': os.path.exists(f'{d}/photo.jpg')}
     except Exception as x:
         print('page de suivi : projet illisible', pid, x, flush=True); return None
@@ -558,7 +559,8 @@ def admin_avis(cle: str = ''):
     lignes, n, prets, visuels, haut, bas, motifs_b, motifs_h, durees = [], 0, 0, 0, 0, 0, collections.Counter(), collections.Counter(), []; couts = []
     # les fichiers sont sur Cloud Storage (chaque lecture prend du temps) : on lit les projets en parallèle
     with concurrent.futures.ThreadPoolExecutor(32) as ex:
-        projets = [p for p in ex.map(_lire_projet, sorted(os.listdir(DATA), reverse=True)) if p]
+        projets = [p for p in ex.map(_lire_projet, os.listdir(DATA)) if p]
+    projets.sort(key=lambda p: p['tri'], reverse=True)       # les plus récents en haut
     for p in projets:
         pid, d, D, A, I, Pj, Et, em, nlr = p['pid'], p['d'], p['D'], p['A'], p['I'], p['Pj'], p['Et'], p['em'], p['nl']
         n += 1
